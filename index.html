@@ -259,10 +259,15 @@
 
     </div> 
 
-    <div id="puk-boton-flotante" onclick="appPukChat.toggleChatPUK()">🐶</div>
+    <div id="puk-boton-flotante" onclick="appPukChat.toggleChatPUK()" style="padding: 0; overflow: hidden;">
+    <img src="img/puka-chat.png" alt="Chat PU-K" style="width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; pointer-events: none;">
+</div>
     <div id="puk-panel-chat" class="puk-oculto">
         <div class="puk-header">
-            <span>🐶 Asistente PU-K</span>
+            <span style="display: inline-flex; align-items: center; gap: 8px;">
+                <img src="img/puka-chat.png" alt="PU-K" style="width: 24px; height: 24px; border-radius: 50%; object-fit: cover;">
+                Asistente PU-K
+            </span>
             <button onclick="appPukChat.toggleChatPUK()">✖</button>
         </div>
         <div id="puk-mensajes">
