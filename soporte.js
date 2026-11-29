@@ -813,39 +813,44 @@ class SoporteTecnico {
     // =========================================================================
     // 7. REINICIO MASIVO POR SMS (BOTÓN FLOTANTE SOLO EN SOPORTE)
     // =========================================================================
-    crearBotonReinicioMasivo() {
+crearBotonReinicioMasivo() {
         if (document.getElementById('btn-reinicio-masivo-flotante')) return;
 
         const btn = document.createElement('button');
         btn.id = 'btn-reinicio-masivo-flotante';
         btn.title = 'Reinicio masivo SMS (Equipos INSTALADO)';
-        btn.innerHTML = '🔄';
+        btn.innerHTML = `<img src="img/puka-pc.png" alt="Reinicio Masivo" style="width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;">`;        
         btn.style.cssText = `
             position: fixed;
-            bottom: 92px;
-            right: 22px;
-            width: 54px;
-            height: 54px;
+            bottom: 115px;
+            right: 25px;
+            width: 64px;
+            height: 64px;
+            padding: 0;
+            overflow: hidden;
             border-radius: 50%;
-            background: #ff9800;
-            color: #111;
+            background: #ffb74d;
             border: 2px solid #ffb74d;
-            font-size: 24px;
             cursor: pointer;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+            box-shadow: 0 4px 15px rgba(255, 183, 77, 0.35);
             z-index: 999;
             display: none;
             align-items: center;
             justify-content: center;
-            transition: transform 0.2s ease, background 0.2s ease;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
         `;
-        btn.onmouseover = () => { btn.style.transform = 'scale(1.08)'; btn.style.background = '#ffa726'; };
-        btn.onmouseout = () => { btn.style.transform = 'scale(1)'; btn.style.background = '#ff9800'; };
+        btn.onmouseover = () => {
+            btn.style.transform = 'scale(1.08)';
+            btn.style.boxShadow = '0 6px 20px rgba(255, 183, 77, 0.55)';
+        };
+        btn.onmouseout = () => {
+            btn.style.transform = 'scale(1)';
+            btn.style.boxShadow = '0 4px 15px rgba(255, 183, 77, 0.35)';
+        };
         btn.onclick = () => this.abrirModalReinicioMasivo();
 
         document.body.appendChild(btn);
 
-        // Verificar si al cargar la página ya estamos en la vista de Soporte
         const vistaSoporte = document.getElementById('vista-soporte');
         if (vistaSoporte && !vistaSoporte.classList.contains('vista-oculta')) {
             btn.style.display = 'flex';
