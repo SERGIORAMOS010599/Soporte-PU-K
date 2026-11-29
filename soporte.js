@@ -13,6 +13,7 @@ class SoporteTecnico {
         this.equipos = [];
         this.equipoSeleccionado = null;
         this.Actual = localStorage.getItem('Global') || '';
+        this.crearBotonReinicioMasivo();
         this.iniciar();
     }
 
@@ -45,6 +46,10 @@ class SoporteTecnico {
         }
         if (vistaDestino === 'soporte') {
             this.renderizar();
+        }
+        const btnMasivo = document.getElementById('btn-reinicio-masivo-flotante');
+        if (btnMasivo) {
+            btnMasivo.style.display = (vistaDestino === 'soporte') ? 'flex' : 'none';
         }
     }
 
@@ -804,6 +809,212 @@ class SoporteTecnico {
         } catch (error) {
             alert("❌ Falla de red al intentar devolver el equipo.");
         }
+    }
+    // =========================================================================
+    // 7. REINICIO MASIVO POR SMS (BOTÓN FLOTANTE SOLO EN SOPORTE)
+    // =========================================================================
+    crearBotonReinicioMasivo() {
+        if (document.getElementById('btn-reinicio-masivo-flotante')) return;
+
+        const btn = document.createElement('button');
+        btn.id = 'btn-reinicio-masivo-flotante';
+        btn.title = 'Reinicio masivo SMS (Equipos INSTALADO)';
+        btn.innerHTML = '🔄';
+        btn.style.cssText = `
+            position: fixed;
+            bottom: 92px;
+            right: 22px;
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            background: #ff9800;
+            color: #111;
+            border: 2px solid #ffb74d;
+            font-size: 24px;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+            z-index: 999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.2s ease, background 0.2s ease;
+        `;
+        btn.onmouseover = () => { btn.style.transform = 'scale(1.08)'; btn.style.background = '#ffa726'; };
+        btn.onmouseout = () => { btn.style.transform = 'scale(1)'; btn.style.background = '#ff9800'; };
+        btn.onclick = () => this.abrirModalReinicioMasivo();
+
+        document.body.appendChild(btn);
+
+        // Verificar si al cargar la página ya estamos en la vista de Soporte
+        const vistaSoporte = document.getElementById('vista-soporte');
+        if (vistaSoporte && !vistaSoporte.classList.contains('vista-oculta')) {
+            btn.style.display = 'flex';
+        }
+    }
+
+    obtenerComandoReinicio(eq) {
+        const marca = String(eq.marca || '').toUpperCase().trim();
+        const modelo = String(eq.modelo || '').toUpperCase().trim();
+        const id = String(eq.id || '').trim();
+        const esSuntech = marca.includes("SUNTECH") || /ST\s*-?\s*\d/.test(modelo);
+
+        if (esSuntech) {
+            const proto = this.detectarProtocoloSuntech(modelo);
+            if (proto === 'DESCONOCIDO') return '';
+            return (proto === 'UNIVERSAL') ? `CMD;${id};03;03` : `${proto};${id};02;Reboot`;
+        }
+        if (marca.includes("TELTONIKA")) return "  cpureset";
+        if (marca.includes("RUPTELA")) return " reset";
+        if (marca.includes("CONCOX") || marca.includes("JIMIIOT")) return "REBOOT#";
+        return '';
+    }
+
+    abrirModalReinicioMasivo(soloFiltrados = null) {
+        const hayFiltro = this.Actual.trim() !== '';
+        const usarFiltro = (soloFiltrados !== null) ? soloFiltrados : hayFiltro;
+        const query = this.Actual.toLowerCase().trim();
+
+        const baseEquipos = this.equipos.filter(eq => {
+            const estado = String(eq.estadoServicioVisible || eq.estadoServicio || '').toUpperCase().trim();
+            if (estado !== 'INSTALADO') return false;
+            if (usarFiltro && query !== '') {
+                return Object.values(eq).some(v => String(v).toLowerCase().includes(query));
+            }
+            return true;
+        });
+
+        this.colaReinicio = [];
+        let omitidos = 0;
+
+        baseEquipos.forEach(eq => {
+            const numero = String(eq.linea || '').trim();
+            const comando = this.obtenerComandoReinicio(eq);
+            if (!numero || numero === 'SIN NÚMERO' || !comando) {
+                omitidos++;
+                return;
+            }
+            this.colaReinicio.push({
+                unidad: eq.unidadVisible || eq.unidad,
+                cliente: eq.clienteVisible || eq.cliente,
+                marcaModelo: `${eq.marca} ${eq.modelo}`,
+                numero,
+                comando,
+                enviado: false
+            });
+        });
+
+        let modal = document.getElementById('modal-reinicio-masivo');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'modal-reinicio-masivo';
+            modal.style.cssText = `
+                position: fixed; inset: 0; background: rgba(0,0,0,0.8);
+                z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 15px;
+            `;
+            document.body.appendChild(modal);
+        }
+
+        const filasHTML = this.colaReinicio.map((item, i) => `
+            <tr id="fila-masivo-${i}" style="border-bottom: 1px solid #2a2a2a;">
+                <td style="padding: 8px; color: #ffb74d; font-weight: bold;">${item.unidad}<br><span style="color:#888; font-size:10px; font-weight:normal;">${item.cliente}</span></td>
+                <td style="padding: 8px; color: #ddd;">${item.marcaModelo}</td>
+                <td style="padding: 8px; color: #90caf9; font-family: monospace;">${item.numero}</td>
+                <td style="padding: 8px; color: #aaa; font-family: monospace; font-size: 11px;">${item.comando}</td>
+                <td style="padding: 8px; text-align: center;">
+                    <button id="btn-item-masivo-${i}" onclick="appSoporte.enviarItemColaReinicio(${i})"
+                        style="background: rgba(255,152,0,0.15); color: #ffb74d; border: 1px solid #ff9800; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 11px; font-weight: bold;">
+                        📩 Enviar
+                    </button>
+                </td>
+            </tr>
+        `).join('');
+
+        modal.innerHTML = `
+            <div style="background: #161616; border: 1px solid #333; border-radius: 12px; width: 100%; max-width: 780px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; color: #eee;">
+                <div style="padding: 15px 20px; border-bottom: 1px solid #2a2a2a; display: flex; justify-content: space-between; align-items: center;">
+                    <div>
+                        <h3 style="margin: 0; color: #ffb74d;">🔄 Reinicio Masivo SMS (Equipos INSTALADO)</h3>
+                        <small style="color: #999;">Listos: <b>${this.colaReinicio.length}</b> ${omitidos > 0 ? `| Omitidos (sin línea/comando): ${omitidos}` : ''}</small>
+                    </div>
+                    <button onclick="document.getElementById('modal-reinicio-masivo').remove()" style="background: none; border: none; color: #aaa; font-size: 20px; cursor: pointer;">✖</button>
+                </div>
+
+                ${hayFiltro ? `
+                <div style="padding: 10px 20px; background: #1e1e1e; border-bottom: 1px solid #2a2a2a; display: flex; gap: 10px; align-items: center; font-size: 12px;">
+                    <span>Filtro activo: <b style="color:#ffb74d;">"${this.Actual}"</b></span>
+                    <button onclick="appSoporte.abrirModalReinicioMasivo(true)" style="padding: 4px 10px; border-radius: 5px; cursor: pointer; border: 1px solid #ffb74d; background: ${usarFiltro ? '#ffb74d' : 'transparent'}; color: ${usarFiltro ? '#111' : '#ffb74d'}; font-weight: bold;">Solo filtrados</button>
+                    <button onclick="appSoporte.abrirModalReinicioMasivo(false)" style="padding: 4px 10px; border-radius: 5px; cursor: pointer; border: 1px solid #ffb74d; background: ${!usarFiltro ? '#ffb74d' : 'transparent'}; color: ${!usarFiltro ? '#111' : '#ffb74d'}; font-weight: bold;">Todos los INSTALADO</button>
+                </div>` : ''}
+
+                <div style="overflow-y: auto; flex: 1; padding: 10px 20px;">
+                    ${this.colaReinicio.length === 0
+                        ? '<p style="text-align:center; color:#888; padding: 30px;">No hay equipos INSTALADO con número y comando válido.</p>'
+                        : `<table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                            <thead>
+                                <tr style="color: #888; text-align: left; border-bottom: 1px solid #333;">
+                                    <th style="padding: 8px;">Unidad / Cliente</th>
+                                    <th style="padding: 8px;">Equipo</th>
+                                    <th style="padding: 8px;">Línea</th>
+                                    <th style="padding: 8px;">Comando</th>
+                                    <th style="padding: 8px; text-align: center;">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>${filasHTML}</tbody>
+                        </table>`
+                    }
+                </div>
+
+                <div style="padding: 15px 20px; border-top: 1px solid #2a2a2a; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #1a1a1a;">
+                    <span id="contador-cola-masivo" style="font-size: 12px; color: #aaa;">Enviados: 0 / ${this.colaReinicio.length}</span>
+                    <button id="btn-siguiente-cola" onclick="appSoporte.enviarSiguienteColaReinicio()" ${this.colaReinicio.length === 0 ? 'disabled' : ''}
+                        style="background: #ff9800; color: #111; border: none; padding: 10px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px;">
+                        ▶ Enviar siguiente SMS (1/${this.colaReinicio.length})
+                    </button>
+                </div>
+            </div>
+        `;
+    }
+
+    enviarItemColaReinicio(indice) {
+        const item = this.colaReinicio[indice];
+        if (!item) return;
+
+        item.enviado = true;
+
+        const btnItem = document.getElementById(`btn-item-masivo-${indice}`);
+        if (btnItem) {
+            btnItem.innerText = '✅ Enviado';
+            btnItem.style.background = 'rgba(0, 230, 118, 0.15)';
+            btnItem.style.color = '#00e676';
+            btnItem.style.borderColor = '#00e676';
+        }
+
+        const total = this.colaReinicio.length;
+        const enviados = this.colaReinicio.filter(x => x.enviado).length;
+        const contador = document.getElementById('contador-cola-masivo');
+        if (contador) contador.innerText = `Enviados: ${enviados} / ${total}`;
+
+        const btnSig = document.getElementById('btn-siguiente-cola');
+        if (btnSig) {
+            if (enviados >= total) {
+                btnSig.innerText = '✅ Cola completada';
+                btnSig.style.background = '#00c853';
+                btnSig.style.color = '#fff';
+            } else {
+                btnSig.innerText = `▶ Enviar siguiente SMS (${enviados + 1}/${total})`;
+            }
+        }
+
+        window.open(`sms:${item.numero}?body=${encodeURIComponent(item.comando)}`, '_self');
+    }
+
+    enviarSiguienteColaReinicio() {
+        const siguienteIdx = this.colaReinicio.findIndex(item => !item.enviado);
+        if (siguienteIdx === -1) {
+            alert('✅ Ya se abrieron los SMS de todos los equipos de la lista.');
+            return;
+        }
+        this.enviarItemColaReinicio(siguienteIdx);
     }
 }
 
