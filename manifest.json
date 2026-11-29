@@ -7,9 +7,16 @@
   "theme_color": "#ffb74d",
   "icons": [
     {
-      "src": "https://cdn-icons-png.flaticon.com/512/1048/1048956.png",
+      "src": "img/puka-pc-web.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "img/puka-pc-web.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }
