@@ -219,6 +219,8 @@ class ChatFlotantePUK {
                 body: JSON.stringify({
                     accion: 'enviar_correo_confirmado',
                     destinatarios: datosAEnviar.destinatarios,
+                    usuarioCorreo: window.appLogin?.obtenerUsuarioActual()?.correo || '',
+                    usuarioNombre: window.appLogin?.obtenerUsuarioActual()?.nombre || '',
                     asunto: datosAEnviar.asunto,
                     cuerpo: datosAEnviar.cuerpo,
                     adjuntos: datosAEnviar.adjuntos
