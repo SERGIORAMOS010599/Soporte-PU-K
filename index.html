@@ -282,7 +282,7 @@
         <div class="puk-input-area">
             <input type="file" id="puk-archivo-input" multiple accept=".pdf,.xml,.jpg,.jpeg,.png" style="display: none;" onchange="appPukChat.seleccionarAdjuntosPUK(this)">
             <button type="button" onclick="document.getElementById('puk-archivo-input').click()" title="Adjuntar factura (PDF/XML)" style="background: #333; color: #fff; border: 1px solid #555; border-radius: 6px; padding: 0 10px; cursor: pointer; font-size: 1.1rem;">📎</button>
-            <input type="text" id="puk-input-chat" placeholder="Pregunta algo al manual..." onkeypress="appPukChat.manejarEnterChat(event)">
+            <textarea id="puk-input-chat" rows="1" placeholder="Escribe a PU-K..." oninput="this.style.height='auto'; this.style.height=Math.min(this.scrollHeight, 110)+'px';" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); appPukChat.enviarMensajeChat(); this.style.height='auto'; }"></textarea>
             <button onclick="appPukChat.enviarMensajeChat()">Enviar</button>
         </div>
     </div>
