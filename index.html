@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="monitorzeek.css">
     <link rel="stylesheet" href="satelitales.css?v=4">
     <link rel="stylesheet" href="login.css">
+    <link rel="stylesheet" href="auditoria.css">
     
     <script>
         window.onerror = function(msg, url, line) {
@@ -102,6 +103,8 @@
                     <button class="btn-accion" onclick="appSoporte.devolverAStock()">
                         <div class="icono" style="background-color: #fbc02d;">📦</div>DEVOLVER<br>A STOCK
                     </button>
+                    <!-- PESTAÑA 6: AUDITORÍA (SOLO SUPER_ADMIN) -->
+                    <div id="vista-auditoria" class="vista-oculta" style="height: 100%; overflow-y: auto;"></div>
                 </div>
                 
                 <table class="tabla-info">
@@ -294,6 +297,7 @@
     <script src="diagnostico.js"></script> 
     <script src="satelitales.js"></script>
     <script src="login.js"></script>
+    <script src="auditoria.js"></script>
     <script src="puk-chat.js"></script>
     
     <script>
