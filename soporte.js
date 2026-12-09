@@ -24,7 +24,7 @@ class SoporteTecnico {
         const botones = document.querySelectorAll('.tab-btn');
         botones.forEach(btn => btn.classList.remove('activo'));
 
-        ['vista-soporte', 'vista-monitores', 'vista-diagnostico', 'vista-stock', 'vista-satelitales'].forEach(id => {
+        ['vista-soporte', 'vista-monitores', 'vista-diagnostico', 'vista-stock', 'vista-satelitales', 'vista-auditoria'].forEach(id => {
             const el = document.getElementById(id);
             if (el) {
                 el.classList.add('vista-oculta');
@@ -38,14 +38,17 @@ class SoporteTecnico {
             vistaMostrada.classList.add('vista-activa');
         }
 
-        // Índices: 0:Stock, 1:Satelitales, 2:Soporte, 3:Monitores, 4:Diagnostico
-        const mapaBotones = { stock: 0, satelitales: 1, soporte: 2, monitores: 3, diagnostico: 4 };
+        // Índices: 0:Stock, 1:Satelitales, 2:Soporte, 3:Monitores, 4:Diagnostico, 5:Auditoria
+        const mapaBotones = { stock: 0, satelitales: 1, soporte: 2, monitores: 3, diagnostico: 4, auditoria: 5 };
         const idx = mapaBotones[vistaDestino];
         if (idx !== undefined && botones[idx]) {
             botones[idx].classList.add('activo');
         }
         if (vistaDestino === 'soporte') {
             this.renderizar();
+        }
+        if (vistaDestino === 'auditoria' && window.appAuditoria) {
+            window.appAuditoria.cargarEventos();
         }
         const btnMasivo = document.getElementById('btn-reinicio-masivo-flotante');
         if (btnMasivo) {
@@ -514,6 +517,14 @@ class SoporteTecnico {
         }
 
         if (comando) {
+            if (window.appLogin) {
+                window.appLogin.registrarEventoAuditoria(
+                    'Soporte',
+                    'ENVIAR_COMANDO_SMS',
+                    `ID: ${eq.id}`,
+                    `Comando "${accion.toUpperCase()}" (${comando}) enviado a línea ${numero} (${eq.unidadVisible || eq.unidad})`
+                );
+            }
             window.open(`sms:${numero}?body=${encodeURIComponent(comando)}`, '_self');
         } else {
             alert(`⚠️ No hay un comando "${accion}" configurado para ${eq.marca} ${eq.modelo}.`);
@@ -531,6 +542,14 @@ class SoporteTecnico {
         }
 
         const comando = decodeURIComponent(comandoCodificado);
+        if (window.appLogin) {
+            window.appLogin.registrarEventoAuditoria(
+                'Soporte',
+                'ENVIAR_COMANDO_SMS',
+                `ID: ${eq.id}`,
+                `Comando directo IA (${comando}) enviado a línea ${numero} (${eq.unidadVisible || eq.unidad})`
+            );
+        }
         window.open(`sms:${numero}?body=${encodeURIComponent(comando)}`, '_self');
     }
 
@@ -1009,7 +1028,14 @@ crearBotonReinicioMasivo() {
                 btnSig.innerText = `▶ Enviar siguiente SMS (${enviados + 1}/${total})`;
             }
         }
-
+        if (window.appLogin) {
+            window.appLogin.registrarEventoAuditoria(
+                'Soporte',
+                'ENVIAR_COMANDO_SMS',
+                item.unidad,
+                `Reinicio masivo (${item.comando}) enviado a línea ${item.numero} (${item.cliente})`
+            );
+        }
         window.open(`sms:${item.numero}?body=${encodeURIComponent(item.comando)}`, '_self');
     }
 
