@@ -131,15 +131,25 @@ class SistemaLoginPUK {
         const navbar = document.querySelector('.navbar-principal');
         if (!navbar || document.getElementById('puk-user-bar')) return;
 
+        // Agregar "Usuarios" como pestaña más (solo SUPER_ADMIN)
+        if (this.usuario.rol === 'SUPER_ADMIN') {
+            const menuTabs = document.querySelector('.menu-tabs');
+            if (menuTabs && !document.getElementById('tab-btn-usuarios')) {
+                const btnUsuarios = document.createElement('button');
+                btnUsuarios.id = 'tab-btn-usuarios';
+                btnUsuarios.className = 'tab-btn';
+                btnUsuarios.innerText = 'Usuarios';
+                btnUsuarios.onclick = () => window.appLogin.abrirGestionUsuarios();
+                menuTabs.appendChild(btnUsuarios);
+            }
+        }
+
+        // Barra derecha: solo nombre de usuario y botón Salir
         const bar = document.createElement('div');
         bar.id = 'puk-user-bar';
         bar.className = 'puk-user-bar';
         bar.innerHTML = `
             <span class="puk-user-pill">👤 <strong>${this.usuario.nombre}</strong></span>
-            ${this.usuario.rol === 'SUPER_ADMIN'
-                ? `<button class="puk-btn-nav" onclick="window.appLogin.abrirGestionUsuarios()">👥 Usuarios</button>`
-                : ''
-            }
             <button class="puk-btn-nav puk-btn-salir" onclick="window.appLogin.cerrarSesion()">🚪 Salir</button>
         `;
         navbar.appendChild(bar);
