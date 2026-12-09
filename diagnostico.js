@@ -424,6 +424,7 @@ class DiagnosticoEnVivo {
 
         const payload = {
             accion: 'diagnostico_puk',
+            soloReglas: esAutomaticoEnCola,
             compania: unidad._compania,
             economico: unidad._economico,
             idSerie: unidad._idSerie,
