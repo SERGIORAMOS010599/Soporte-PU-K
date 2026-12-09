@@ -285,78 +285,74 @@ body.puk-sin-jasper button[onclick*="jasper"] {
     display: none !important;
 }
 /* ==========================================
-   FIX 1: NAVBAR EN 2 FILAS (USUARIOS ARRIBA-DER, BUSCADOR ABAJO-DER)
+   FIX 1: NAVBAR LIMPIO EN UNA SOLA FILA
    ========================================== */
 .navbar-principal {
-    display: grid !important;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    row-gap: 8px;
-    column-gap: 16px;
-    height: auto !important;
-    min-height: 65px;
-    padding: 10px 18px !important;
-    box-sizing: border-box;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    height: 65px !important;
+    padding: 0 18px !important;
+    box-sizing: border-box !important;
+    flex-wrap: nowrap !important;
+}
+
+/* Ocultar el logo de texto para ganar espacio */
+.logo-app {
+    display: none !important;
 }
 
 .navbar-izq {
-    grid-column: 1;
-    grid-row: 1;
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-
-.logo-app {
-    line-height: 1.2;
-    white-space: nowrap;
+    display: flex !important;
+    align-items: center !important;
+    margin-right: auto !important;
+    min-width: 0;
 }
 
 .menu-tabs {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    flex-wrap: nowrap !important;
 }
 
 .menu-tabs .tab-btn {
-    white-space: nowrap;
-    padding: 8px 10px;
-    font-size: 0.8rem;
+    white-space: nowrap !important;
+    padding: 8px 10px !important;
+    font-size: 0.78rem !important;
 }
 
-/* Recuadro verde: Usuario + Usuarios + Salir (arriba a la derecha) */
-#puk-user-bar {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    margin-left: 0 !important;
-}
-
-/* Recuadro rojo: Buscador (abajo a la derecha) */
+/* Buscador justo a la izquierda del usuario */
 .buscador-container {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: end;
-    width: 100%;
-    max-width: 380px;
+    position: relative !important;
+    width: 230px !important;
+    max-width: 260px !important;
+    flex-shrink: 1 !important;
     margin: 0 !important;
 }
 
-@media (max-width: 900px) {
+.buscador-container input {
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+#puk-user-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    margin-left: 0 !important;
+    flex-shrink: 0 !important;
+}
+
+@media (max-width: 1100px) {
     .navbar-principal {
-        grid-template-columns: 1fr;
-    }
-    #puk-user-bar {
-        grid-column: 1;
-        grid-row: 2;
-        justify-self: end;
+        height: auto !important;
+        flex-wrap: wrap !important;
+        padding: 8px 14px !important;
     }
     .buscador-container {
-        grid-column: 1;
-        grid-row: 3;
-        max-width: 100%;
+        width: 200px !important;
     }
 }
 
