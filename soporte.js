@@ -623,6 +623,20 @@ class SoporteTecnico {
     }
 
     async consultarCerebroPUK(pregunta) {
+        if (window.appLogin) {
+                    const eq = this.equipoSeleccionado || {};
+                    const resumenPedido = String(pregunta || '')
+                        .replace(/El técnico solicita:\s*"?/i, '')
+                        .split('"')[0]
+                        .trim()
+                        .slice(0, 120);
+                    window.appLogin.registrarEventoAuditoria(
+                        'Soporte',
+                        'CONSULTAR_CONFIG_PUK',
+                        eq.id ? `ID: ${eq.id}` : 'Asistente PU-K',
+                        `Solicitó a PU-K (${eq.marca || ''} ${eq.modelo || ''}): "${resumenPedido}"`
+                    );
+                }
         this.hablarPUK("Revisando mis manuales técnicos... Dame unos segundos 🐕", "pensando");
 
         try {
