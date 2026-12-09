@@ -441,6 +441,7 @@ class DiagnosticoEnVivo {
     // MODAL: DIAGNÓSTICO FORMAL PARA CLIENTE
     // ==========================================
     abrirModalDiagnosticoCliente(index) {
+        this._unidadModalActual = unidad;
         const unidad = this.equiposConFalla[index];
         if (!unidad) return;
 
@@ -488,6 +489,15 @@ class DiagnosticoEnVivo {
         const btn = document.getElementById('btn-copiar-diag-cliente');
         try {
             await navigator.clipboard.writeText(this._ultimoTextoCopiable);
+            if (window.appLogin && this._unidadModalActual) {
+                const u = this._unidadModalActual;
+                window.appLogin.registrarEventoAuditoria(
+                    'Diagnóstico',
+                    'COPIAR_DIAGNOSTICO_CLIENTE',
+                    `ID: ${u._idSerie}`,
+                    `Copió diagnóstico cliente de ${u._economico} (${u._compania} | Estado: ${u._estado})`
+                );
+            }
             if (btn) {
                 btn.innerText = '✅ Copiado';
                 setTimeout(() => { btn.innerText = '📋 Copiar para Cliente'; }, 2000);
@@ -705,7 +715,14 @@ class DiagnosticoEnVivo {
                 ? clienteFiltro.replace(/[^a-z0-9]/gi, '_')
                 : 'Todos_Los_Clientes';
             const fecha = new Date().toISOString().slice(0, 10);
-
+            if (window.appLogin) {
+                window.appLogin.registrarEventoAuditoria(
+                    'Diagnóstico',
+                    'EXPORTAR_EXCEL_DIAGNOSTICO',
+                    clienteFiltro,
+                    `Descargó Excel con ${datosExcel.length} unidad(es) (Filtro cliente: ${clienteFiltro})`
+                );
+            }
             XLSX.writeFile(libro, `Reporte_Diagnostico_${nomCliente}_${fecha}.xlsx`);
         } catch (e) {
             console.error("Error al exportar Excel:", e);
