@@ -6,7 +6,7 @@ class DiagnosticoEnVivo {
         this.urlAppsScript = "https://script.google.com/macros/s/AKfycbxua3f3WK8cOQVV8NGFHaRJ4D7omCK7CptzXtDprnTpooGY-fZxw7m5XoHQgQOAMa2V/exec";
         this.equiposConFalla = [];
         this.clientesUnicos = [];
-        this.diagnosticosGuardados = {}; // Mapa { idSerie: { diagnostico, fecha, ... } }
+        this.diagnosticosGuardados = {}; // Mapa normalizado { idNorm: { diagnostico, fecha, estado, ... } }
         this.analisisEnProgreso = false;
 
         this.triaje = {
@@ -21,6 +21,26 @@ class DiagnosticoEnVivo {
         this.cargarDiagnosticosGuardados();
     }
 
+    normalizarId(valor) {
+        return String(valor || '').replace(/\.0$/, '').replace(/\s+/g, '').replace(/^0+/, '').toLowerCase();
+    }
+
+    parsearFechaAnalisis(fechaStr) {
+        if (!fechaStr) return null;
+        // Formato esperado de Apps Script: "dd/MM/yyyy HH:mm"
+        const match = String(fechaStr).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+        if (match) {
+            const dia = parseInt(match[1], 10);
+            const mes = parseInt(match[2], 10) - 1;
+            const anio = parseInt(match[3], 10);
+            const hora = match[4] ? parseInt(match[4], 10) : 0;
+            const min = match[5] ? parseInt(match[5], 10) : 0;
+            return new Date(anio, mes, dia, hora, min).getTime();
+        }
+        const parsed = Date.parse(fechaStr);
+        return isNaN(parsed) ? null : parsed;
+    }
+
     // ==========================================
     // 1. CARGA DE DIAGNÓSTICOS GUARDADOS EN SHEETS
     // ==========================================
@@ -33,7 +53,12 @@ class DiagnosticoEnVivo {
             });
             const data = await respuesta.json();
             if (data.success && data.diagnosticos) {
-                this.diagnosticosGuardados = data.diagnosticos;
+                const mapaNormalizado = {};
+                Object.keys(data.diagnosticos).forEach(k => {
+                    const norm = this.normalizarId(k);
+                    if (norm) mapaNormalizado[norm] = data.diagnosticos[k];
+                });
+                this.diagnosticosGuardados = mapaNormalizado;
                 this.aplicarDiagnosticosGuardadosAEquipos();
                 if (this.equiposConFalla.length > 0) {
                     this.renderizarTarjetas();
@@ -46,12 +71,13 @@ class DiagnosticoEnVivo {
 
     aplicarDiagnosticosGuardadosAEquipos() {
         this.equiposConFalla.forEach(u => {
-            const clave = String(u._idSerie || '').trim();
+            const clave = this.normalizarId(u._idSerie);
             const guardado = this.diagnosticosGuardados[clave];
             if (guardado && guardado.diagnostico) {
                 u._diagnosticoRaw = guardado.diagnostico;
                 u._diagnosticoIA = guardado.diagnostico.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
                 u._fechaAnalisis = guardado.fecha || '';
+                u._estadoGuardado = guardado.estado || '';
             }
         });
     }
@@ -128,11 +154,11 @@ class DiagnosticoEnVivo {
                 _modelo: extraer(unidad, ["modelo", "vehiclemodel", "columna3"]) || '-',
                 _diagnosticoRaw: '',
                 _diagnosticoIA: 'Pendiente de análisis',
-                _fechaAnalisis: ''
+                _fechaAnalisis: '',
+                _estadoGuardado: ''
             };
         });
 
-        // Cruzar con los diagnósticos ya guardados en Sheets
         this.aplicarDiagnosticosGuardadosAEquipos();
 
         this.clientesUnicos = [...new Set(this.equiposConFalla.map(u => u._compania))].sort();
@@ -308,9 +334,7 @@ class DiagnosticoEnVivo {
             let linea = 'Desconocida';
             if (window.appSoporte && window.appSoporte.equipos) {
                 let eqMatch = window.appSoporte.equipos.find(e => {
-                    let idLimpio = String(e.id).replace(/\.0$/, '').replace(/\s+/g, '').toLowerCase();
-                    let sLimpia = String(unidad._idSerie).replace(/\.0$/, '').replace(/\s+/g, '').toLowerCase();
-                    return idLimpio === sLimpia;
+                    return this.normalizarId(e.id) === this.normalizarId(unidad._idSerie);
                 });
                 if (eqMatch) linea = eqMatch.linea || 'Sin número';
             }
@@ -318,7 +342,8 @@ class DiagnosticoEnVivo {
             unidad._lineaAsignada = linea;
 
             const idRespuestaIA = `ia-resp-${indexOriginal}`;
-            const tieneGuardado = Boolean(unidad._diagnosticoRaw);
+            const idBtnIA = `ia-btn-${indexOriginal}`;
+            const tieneGuardado = Boolean(unidad._diagnosticoRaw && !unidad._diagnosticoRaw.startsWith('Error'));
             const htmlGuardado = tieneGuardado
                 ? this.formatearRespuestaIAHTML(unidad._diagnosticoRaw, unidad._idSerie, unidad._fechaAnalisis)
                 : '';
@@ -350,7 +375,7 @@ class DiagnosticoEnVivo {
                 </div>
                 
                 <div style="padding: 10px 15px; border-top: 1px solid #333; background: rgba(0,0,0,0.2);">
-                    <button onclick="window.appDiagnostico.analizarEquipoIndividual(${indexOriginal})" style="width: 100%; background: transparent; color: #ffb74d; border: 1px solid #ffb74d; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s;">
+                    <button id="${idBtnIA}" onclick="window.appDiagnostico.analizarEquipoIndividual(${indexOriginal})" style="width: 100%; background: transparent; color: #ffb74d; border: 1px solid #ffb74d; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s;">
                         ${tieneGuardado ? '🔄 Actualizar Análisis IA' : '🧠 Solicitar Análisis IA'}
                     </button>
                 </div>
@@ -361,15 +386,38 @@ class DiagnosticoEnVivo {
     }
 
     // ==========================================
-    // 3. ANÁLISIS INDIVIDUAL (SIN DESCARGAR EXCEL)
+    // 3. ANÁLISIS INDIVIDUAL CON VALIDACIÓN DE 48H Y CAMBIO DE ESTADO
     // ==========================================
-    async analizarEquipoIndividual(index) {
+    async analizarEquipoIndividual(index, esAutomaticoEnCola = false) {
         const unidad = this.equiposConFalla[index];
         if (!unidad) return;
 
-        const idCaja = `ia-resp-${index}`;
-        const caja = document.getElementById(idCaja);
+        const tieneGuardado = Boolean(unidad._diagnosticoRaw && !unidad._diagnosticoRaw.startsWith('Error'));
+
+        if (tieneGuardado && !esAutomaticoEnCola) {
+            const estadoActual = String(unidad._estado || '').trim().toUpperCase();
+            const estadoAnterior = String(unidad._estadoGuardado || '').trim().toUpperCase();
+            const estadoNoCambio = (estadoAnterior !== '' && estadoActual === estadoAnterior);
+
+            const fechaMs = this.parsearFechaAnalisis(unidad._fechaAnalisis);
+            const LIMITE_48H_MS = 48 * 60 * 60 * 1000;
+            const menosDe48Horas = fechaMs !== null && (Date.now() - fechaMs) < LIMITE_48H_MS;
+
+            // Solo advierte si han pasado menos de 48h Y el estado del equipo sigue igual
+            if (menosDe48Horas && estadoNoCambio) {
+                const confirmar = confirm("¿Está seguro de actualizar el diagnóstico? No se han detectado cambios desde el último estado del equipo.");
+                if (!confirmar) return;
+            }
+        }
+
+        const caja = document.getElementById(`ia-resp-${index}`);
+        const btn = document.getElementById(`ia-btn-${index}`);
         if (!caja) return;
+
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = '⏳ Analizando...';
+        }
 
         caja.style.display = 'block';
         caja.innerHTML = '<span style="color: #64b5f6;">🐕 PU-K analizando manuales y guardando diagnóstico...</span>';
@@ -404,9 +452,9 @@ class DiagnosticoEnVivo {
             unidad._diagnosticoRaw = textoGemini;
             unidad._diagnosticoIA = textoGemini.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
             unidad._fechaAnalisis = fechaGuardado;
+            unidad._estadoGuardado = unidad._estado;
 
-            // Actualizar caché en memoria
-            this.diagnosticosGuardados[String(unidad._idSerie).trim()] = {
+            this.diagnosticosGuardados[this.normalizarId(unidad._idSerie)] = {
                 idSerie: unidad._idSerie,
                 economico: unidad._economico,
                 compania: unidad._compania,
@@ -418,37 +466,51 @@ class DiagnosticoEnVivo {
             caja.innerHTML = this.formatearRespuestaIAHTML(textoGemini, unidad._idSerie, fechaGuardado);
             this.actualizarContadorAnalizados();
 
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = '🔄 Actualizar Análisis IA';
+            }
+
         } catch (error) {
             caja.innerHTML = `<span style="color: #f44336;">❌ Ocurrió un error al contactar a PU-K: ${error.message}</span>`;
             unidad._diagnosticoIA = "Error al analizar: " + error.message;
+            if (btn) {
+                btn.disabled = false;
+                btn.innerText = tieneGuardado ? '🔄 Actualizar Análisis IA' : '🧠 Solicitar Análisis IA';
+            }
         }
     }
 
     // ==========================================
-    // 4. ANÁLISIS EN COLA (SIN DESCARGAR EXCEL)
+    // 4. ANÁLISIS EN COLA (PENDIENTES O CON CAMBIO DE ESTADO)
     // ==========================================
     async iniciarAnalisisEnCola() {
         if (this.analisisEnProgreso) return;
 
         const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
         const targetIndexList = equiposAFiltrar
+            .filter(u => {
+                const sinDiagnostico = !u._diagnosticoRaw || u._diagnosticoRaw.startsWith('Error');
+                const estadoCambio = u._estadoGuardado && String(u._estado).trim().toUpperCase() !== String(u._estadoGuardado).trim().toUpperCase();
+                return sinDiagnostico || estadoCambio;
+            })
             .map(u => this.equiposConFalla.findIndex(orig => orig._idSerie === u._idSerie && orig._economico === u._economico))
             .filter(idx => idx !== -1);
 
         if (targetIndexList.length === 0) {
-            alert("No hay equipos en pantalla para analizar.");
+            alert("Todas las unidades visibles ya cuentan con un diagnóstico actualizado.");
             return;
         }
 
         this.analisisEnProgreso = true;
         const btn = document.getElementById('btn-iniciar-analisis');
         if (btn) {
-            btn.innerHTML = '⏳ Analizando en cola...';
+            btn.innerHTML = `⏳ Analizando ${targetIndexList.length} pendientes...`;
             btn.style.background = '#64b5f6';
         }
 
         for (let idx of targetIndexList) {
-            await this.analizarEquipoIndividual(idx);
+            await this.analizarEquipoIndividual(idx, true);
             await new Promise(resolve => setTimeout(resolve, 1500));
         }
 
