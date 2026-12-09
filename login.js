@@ -2,6 +2,9 @@ class SistemaLoginPUK {
     constructor(urlAppsScript) {
         this.urlAppsScript = urlAppsScript;
         this.storageKey = 'puk_sesion_v1';
+        this.activityKey = 'puk_ultima_actividad_v1';
+        this.inactividadMaxMs = 60 * 60 * 1000; // 1 hora en milisegundos
+        this.intervaloInactividad = null;
         this.usuario = null;
         this.usuariosCache = [];
 
@@ -21,7 +24,52 @@ class SistemaLoginPUK {
             { id: 'correos', label: 'Enviar correos con PU-K' }
         ];
 
+        this.instalarInterceptorAuditoria();
         this.iniciar();
+    }
+
+    // Inyecta automáticamente usuarioCorreo y usuarioNombre en cada POST hacia Apps Script
+    instalarInterceptorAuditoria() {
+        if (window._pukFetchInterceptado) return;
+        window._pukFetchInterceptado = true;
+
+        const fetchOriginal = window.fetch.bind(window);
+        const self = this;
+
+        window.fetch = function(input, init) {
+            try {
+                const url = typeof input === 'string' ? input : (input && input.url) || '';
+                if (url.includes('script.google.com/macros/s/') && init && init.method === 'POST' && typeof init.body === 'string') {
+                    const user = self.obtenerUsuarioActual();
+                    if (user) {
+                        const bodyObj = JSON.parse(init.body);
+                        if (!bodyObj.usuarioCorreo) bodyObj.usuarioCorreo = user.correo;
+                        if (!bodyObj.usuarioNombre) bodyObj.usuarioNombre = user.nombre;
+                        init = { ...init, body: JSON.stringify(bodyObj) };
+                    }
+                }
+            } catch (e) {
+                // Si no es JSON válido, continúa sin alterar
+            }
+            return fetchOriginal(input, init);
+        };
+    }
+
+    registrarEventoAuditoria(modulo, accion, identificador, detalle) {
+        if (!this.usuario) return;
+        fetch(this.urlAppsScript, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                accion: 'registrar_auditoria',
+                usuarioCorreo: this.usuario.correo,
+                usuarioNombre: this.usuario.nombre,
+                modulo: modulo,
+                tipoAccion: accion,
+                identificador: identificador,
+                detalle: detalle
+            })
+        }).catch(() => {});
     }
 
     iniciar() {
@@ -29,6 +77,19 @@ class SistemaLoginPUK {
         if (guardada) {
             try {
                 this.usuario = JSON.parse(guardada);
+
+                // Validar si expiró por inactividad antes de restaurar sesión (solo no SUPER_ADMIN)
+                if (this.usuario.rol !== 'SUPER_ADMIN') {
+                    const ultima = Number(localStorage.getItem(this.activityKey) || 0);
+                    if (ultima && (Date.now() - ultima) >= this.inactividadMaxMs) {
+                        localStorage.removeItem(this.storageKey);
+                        localStorage.removeItem(this.activityKey);
+                        this.usuario = null;
+                        this.mostrarPantallaLogin();
+                        return;
+                    }
+                }
+
                 this.activarSesionEnUI();
                 return;
             } catch (e) {
@@ -46,6 +107,34 @@ class SistemaLoginPUK {
         if (!this.usuario) return false;
         if (this.usuario.rol === 'SUPER_ADMIN') return true;
         return (this.usuario.permisos || []).includes(permiso);
+    }
+
+    iniciarControlInactividad() {
+        if (!this.usuario || this.usuario.rol === 'SUPER_ADMIN') return;
+
+        const actualizarMarca = () => {
+            localStorage.setItem(this.activityKey, String(Date.now()));
+        };
+
+        actualizarMarca();
+
+        if (!window._pukListenersInactividad) {
+            window._pukListenersInactividad = true;
+            ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(ev => {
+                document.addEventListener(ev, actualizarMarca, { passive: true });
+            });
+        }
+
+        if (this.intervaloInactividad) clearInterval(this.intervaloInactividad);
+        this.intervaloInactividad = setInterval(() => {
+            if (!this.usuario || this.usuario.rol === 'SUPER_ADMIN') return;
+            const ultima = Number(localStorage.getItem(this.activityKey) || Date.now());
+            if ((Date.now() - ultima) >= this.inactividadMaxMs) {
+                clearInterval(this.intervaloInactividad);
+                alert('⏰ Tu sesión se cerró automáticamente tras 1 hora de inactividad. Inicia sesión nuevamente.');
+                this.cerrarSesion();
+            }
+        }, 30000); // Revisa cada 30 segundos
     }
 
     mostrarPantallaLogin() {
@@ -103,6 +192,7 @@ class SistemaLoginPUK {
 
             this.usuario = data.usuario;
             localStorage.setItem(this.storageKey, JSON.stringify(this.usuario));
+            localStorage.setItem(this.activityKey, String(Date.now()));
 
             const overlay = document.getElementById('puk-login-overlay');
             if (overlay) overlay.remove();
@@ -117,7 +207,9 @@ class SistemaLoginPUK {
     }
 
     cerrarSesion() {
+        if (this.intervaloInactividad) clearInterval(this.intervaloInactividad);
         localStorage.removeItem(this.storageKey);
+        localStorage.removeItem(this.activityKey);
         this.usuario = null;
         location.reload();
     }
@@ -125,15 +217,30 @@ class SistemaLoginPUK {
     activarSesionEnUI() {
         this.renderizarBarraUsuario();
         this.aplicarPermisos();
+        this.iniciarControlInactividad();
+
+        if (this.usuario.rol === 'SUPER_ADMIN' && typeof SistemaAuditoriaPUK !== 'undefined' && !window.appAuditoria) {
+            window.appAuditoria = new SistemaAuditoriaPUK('vista-auditoria');
+        }
     }
 
     renderizarBarraUsuario() {
         const navbar = document.querySelector('.navbar-principal');
         if (!navbar || document.getElementById('puk-user-bar')) return;
 
-        // Agregar "Usuarios" como pestaña más (solo SUPER_ADMIN)
+        // Pestañas exclusivas de SUPER_ADMIN: Auditoría y Usuarios
         if (this.usuario.rol === 'SUPER_ADMIN') {
             const menuTabs = document.querySelector('.menu-tabs');
+            if (menuTabs && !document.getElementById('tab-btn-auditoria')) {
+                const btnAuditoria = document.createElement('button');
+                btnAuditoria.id = 'tab-btn-auditoria';
+                btnAuditoria.className = 'tab-btn';
+                btnAuditoria.innerText = 'Auditoría';
+                btnAuditoria.onclick = () => {
+                    if (window.appSoporte) window.appSoporte.cambiarVista('auditoria');
+                };
+                menuTabs.appendChild(btnAuditoria);
+            }
             if (menuTabs && !document.getElementById('tab-btn-usuarios')) {
                 const btnUsuarios = document.createElement('button');
                 btnUsuarios.id = 'tab-btn-usuarios';
@@ -144,7 +251,6 @@ class SistemaLoginPUK {
             }
         }
 
-        // Barra derecha: solo nombre de usuario y botón Salir
         const bar = document.createElement('div');
         bar.id = 'puk-user-bar';
         bar.className = 'puk-user-bar';
@@ -162,7 +268,6 @@ class SistemaLoginPUK {
             ? this.catalogoPestanas.map(p => p.id)
             : (this.usuario.pestanas || []);
 
-        // 1. Mostrar/ocultar pestañas del navbar
         const botonesTab = document.querySelectorAll('.menu-tabs .tab-btn');
         botonesTab.forEach(btn => {
             const match = (btn.getAttribute('onclick') || '').match(/cambiarVista\('([^']+)'\)/);
@@ -172,7 +277,6 @@ class SistemaLoginPUK {
             }
         });
 
-        // Si no tiene permiso en "soporte" (vista por defecto), cambiar a su primera pestaña permitida
         if (!pestanasPermitidas.includes('soporte') && pestanasPermitidas.length > 0) {
             const esperarSoporte = setInterval(() => {
                 if (window.appSoporte && typeof window.appSoporte.cambiarVista === 'function') {
@@ -182,7 +286,6 @@ class SistemaLoginPUK {
             }, 80);
         }
 
-        // 2. Clases globales en <body> para ocultar funciones restringidas
         this.catalogoPermisos.forEach(p => {
             const permitido = esSuper || (this.usuario.permisos || []).includes(p.id);
             document.body.classList.toggle(`puk-sin-${p.id}`, !permitido);
