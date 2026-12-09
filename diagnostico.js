@@ -480,48 +480,79 @@ class DiagnosticoEnVivo {
             }
         }
     }
-
     // ==========================================
-    // 4. ANÁLISIS EN COLA (PENDIENTES O CON CAMBIO DE ESTADO)
+    // 4. ANÁLISIS EN COLA (SOLO PENDIENTES O CAMBIO DE ESTATUS + PAUSA)
     // ==========================================
     async iniciarAnalisisEnCola() {
-        if (this.analisisEnProgreso) return;
+        const btn = document.getElementById('btn-iniciar-analisis');
+
+        // Si ya está corriendo, el mismo botón sirve para detenerlo limpiamente
+        if (this.analisisEnProgreso) {
+            this.detenerCola = true;
+            if (btn) {
+                btn.innerHTML = '⏹ Deteniendo...';
+                btn.style.background = '#e53935';
+                btn.style.color = '#fff';
+            }
+            return;
+        }
 
         const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
         const targetIndexList = equiposAFiltrar
             .filter(u => {
-                const sinDiagnostico = !u._diagnosticoRaw || u._diagnosticoRaw.startsWith('Error');
-                const estadoCambio = u._estadoGuardado && String(u._estado).trim().toUpperCase() !== String(u._estadoGuardado).trim().toUpperCase();
+                const raw = String(u._diagnosticoRaw || '').trim();
+                const sinDiagnostico = !raw || raw.startsWith('Error');
+                const estadoCambio = Boolean(
+                    u._estadoGuardado &&
+                    String(u._estado || '').trim().toUpperCase() !== String(u._estadoGuardado || '').trim().toUpperCase()
+                );
                 return sinDiagnostico || estadoCambio;
             })
             .map(u => this.equiposConFalla.findIndex(orig => orig._idSerie === u._idSerie && orig._economico === u._economico))
             .filter(idx => idx !== -1);
 
+        const omitidos = equiposAFiltrar.length - targetIndexList.length;
+
         if (targetIndexList.length === 0) {
-            alert("Todas las unidades visibles ya cuentan con un diagnóstico actualizado.");
+            alert(`Todas las unidades visibles (${omitidos}) ya tienen diagnóstico vigente sin cambios de estatus.`);
             return;
         }
 
         this.analisisEnProgreso = true;
-        const btn = document.getElementById('btn-iniciar-analisis');
-        if (btn) {
-            btn.innerHTML = `⏳ Analizando ${targetIndexList.length} pendientes...`;
-            btn.style.background = '#64b5f6';
-        }
+        this.detenerCola = false;
 
+        let procesados = 0;
         for (let idx of targetIndexList) {
+            if (this.detenerCola) break;
+
+            if (btn) {
+                btn.innerHTML = `⏹ Detener (${procesados}/${targetIndexList.length} | ${omitidos} omitidos)`;
+                btn.style.background = '#64b5f6';
+                btn.style.color = '#111';
+            }
+
             await this.analizarEquipoIndividual(idx, true);
+            procesados++;
+
+            if (this.detenerCola) break;
             await new Promise(resolve => setTimeout(resolve, 1500));
         }
 
+        const fueDetenido = this.detenerCola;
         this.analisisEnProgreso = false;
+        this.detenerCola = false;
+
         if (btn) {
-            btn.innerHTML = '✅ Análisis Completado y Guardado';
-            btn.style.background = '#4caf50';
+            btn.innerHTML = fueDetenido
+                ? `⏸ Pausado (${procesados} guardados)`
+                : '✅ Análisis Completado y Guardado';
+            btn.style.background = fueDetenido ? '#ff9800' : '#4caf50';
+            btn.style.color = '#111';
 
             setTimeout(() => {
                 btn.innerHTML = '▶ Iniciar Análisis Inteligente';
                 btn.style.background = '#ffb74d';
+                btn.style.color = '#111';
             }, 3500);
         }
     }
