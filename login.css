@@ -285,17 +285,23 @@ body.puk-sin-jasper button[onclick*="jasper"] {
     display: none !important;
 }
 /* ==========================================
-   FIX 1: NAVBAR SIN CORTAR EL LOGO
+   FIX 1: NAVBAR EN 2 FILAS (USUARIOS ARRIBA-DER, BUSCADOR ABAJO-DER)
    ========================================== */
 .navbar-principal {
+    display: grid !important;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    row-gap: 8px;
+    column-gap: 16px;
     height: auto !important;
     min-height: 65px;
-    padding: 8px 18px !important;
-    flex-wrap: wrap;
-    gap: 10px;
+    padding: 10px 18px !important;
+    box-sizing: border-box;
 }
 
 .navbar-izq {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
@@ -320,28 +326,38 @@ body.puk-sin-jasper button[onclick*="jasper"] {
     font-size: 0.8rem;
 }
 
-/* ==========================================
-   FIX 2: ASISTENTE DE CONFIGURACIÓN SIN DESBORDE
-   ========================================== */
-#asistente-interactivo,
-.panel-comandos-box,
-.comandos-body {
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-    overflow-x: hidden !important;
-    overflow-wrap: anywhere;
-    word-break: break-word;
+/* Recuadro verde: Usuario + Usuarios + Salir (arriba a la derecha) */
+#puk-user-bar {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+    margin-left: 0 !important;
 }
 
-#asistente-interactivo button,
-#asistente-interactivo .btn-comando,
-#asistente-interactivo code,
-#asistente-interactivo pre {
-    max-width: 100% !important;
-    white-space: normal !important;
-    word-break: break-all !important;
-    text-align: left;
-    box-sizing: border-box !important;
+/* Recuadro rojo: Buscador (abajo a la derecha) */
+.buscador-container {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: end;
+    width: 100%;
+    max-width: 380px;
+    margin: 0 !important;
+}
+
+@media (max-width: 900px) {
+    .navbar-principal {
+        grid-template-columns: 1fr;
+    }
+    #puk-user-bar {
+        grid-column: 1;
+        grid-row: 2;
+        justify-self: end;
+    }
+    .buscador-container {
+        grid-column: 1;
+        grid-row: 3;
+        max-width: 100%;
+    }
 }
 
 /* ==========================================
