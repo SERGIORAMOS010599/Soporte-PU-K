@@ -3,8 +3,10 @@
 class DiagnosticoEnVivo {
     constructor(containerId) {
         this.container = document.getElementById(containerId);
+        this.urlAppsScript = "https://script.google.com/macros/s/AKfycbxua3f3WK8cOQVV8NGFHaRJ4D7omCK7CptzXtDprnTpooGY-fZxw7m5XoHQgQOAMa2V/exec";
         this.equiposConFalla = [];
-        this.clientesUnicos = []; // Para llenar el selector
+        this.clientesUnicos = [];
+        this.diagnosticosGuardados = {}; // Mapa { idSerie: { diagnostico, fecha, ... } }
         this.analisisEnProgreso = false;
 
         this.triaje = {
@@ -16,10 +18,46 @@ class DiagnosticoEnVivo {
 
         this.renderizarEstructura();
         this.activarBuscadorGlobal();
+        this.cargarDiagnosticosGuardados();
     }
 
     // ==========================================
-    // 1. CONEXIÓN AL BUSCADOR UNIVERSAL
+    // 1. CARGA DE DIAGNÓSTICOS GUARDADOS EN SHEETS
+    // ==========================================
+    async cargarDiagnosticosGuardados() {
+        try {
+            const respuesta = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ accion: 'obtener_diagnosticos' })
+            });
+            const data = await respuesta.json();
+            if (data.success && data.diagnosticos) {
+                this.diagnosticosGuardados = data.diagnosticos;
+                this.aplicarDiagnosticosGuardadosAEquipos();
+                if (this.equiposConFalla.length > 0) {
+                    this.renderizarTarjetas();
+                }
+            }
+        } catch (error) {
+            console.error("No se pudieron cargar los diagnósticos guardados:", error);
+        }
+    }
+
+    aplicarDiagnosticosGuardadosAEquipos() {
+        this.equiposConFalla.forEach(u => {
+            const clave = String(u._idSerie || '').trim();
+            const guardado = this.diagnosticosGuardados[clave];
+            if (guardado && guardado.diagnostico) {
+                u._diagnosticoRaw = guardado.diagnostico;
+                u._diagnosticoIA = guardado.diagnostico.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
+                u._fechaAnalisis = guardado.fecha || '';
+            }
+        });
+    }
+
+    // ==========================================
+    // 2. CONEXIÓN AL BUSCADOR UNIVERSAL
     // ==========================================
     activarBuscadorGlobal() {
         const buscador = document.getElementById('buscador-global');
@@ -64,7 +102,6 @@ class DiagnosticoEnVivo {
         ];
         const economicosEncabezado = ["ECONOMICO", "ECONÓMICO", "NAME", "UNIDAD", "VEHICLE"];
 
-        // Filtrar SOLO los que NO son "OK" y descartar la fila de encabezados de Sheets
         let equiposFiltrados = datosMapon.filter(unidad => {
             let estado = extraer(unidad, ["onlinestatus", "estado", "columna14"]);
             let eLimpio = (estado || "").toString().trim().toUpperCase();
@@ -79,7 +116,6 @@ class DiagnosticoEnVivo {
             return eLimpio !== "OK" && eLimpio !== "OK (NOGPS)" && eLimpio !== "" && eLimpio !== "SIN ASIGNAR" && eLimpio !== "DESCONOCIDO";
         });
 
-        // Darles formato estructurado
         this.equiposConFalla = equiposFiltrados.map(unidad => {
             return {
                 ...unidad,
@@ -90,11 +126,15 @@ class DiagnosticoEnVivo {
                 _ultimoReporte: extraer(unidad, ["lastdatareceived", "ultimoreporte", "reporte", "columna15"]) || 'Sin fecha',
                 _marca: extraer(unidad, ["marca", "vehiclebrand", "columna2"]) || '-',
                 _modelo: extraer(unidad, ["modelo", "vehiclemodel", "columna3"]) || '-',
-                _diagnosticoIA: 'Pendiente de análisis' // Guardará la info para el Excel
+                _diagnosticoRaw: '',
+                _diagnosticoIA: 'Pendiente de análisis',
+                _fechaAnalisis: ''
             };
         });
 
-        // Extraer los clientes únicos para el selector
+        // Cruzar con los diagnósticos ya guardados en Sheets
+        this.aplicarDiagnosticosGuardadosAEquipos();
+
         this.clientesUnicos = [...new Set(this.equiposConFalla.map(u => u._compania))].sort();
         this.actualizarDropdownClientes();
 
@@ -129,13 +169,17 @@ class DiagnosticoEnVivo {
                         <h2 style="color: #ffb74d; margin: 0; display: flex; align-items: center; gap: 10px;">
                             <span style="font-size: 1.5rem;">🩺</span> Centro de Diagnóstico PU-K
                         </h2>
-                        <p style="color: #888; margin: 5px 0 0 0; font-size: 0.9rem;">Analizando equipos desconectados en tiempo real.</p>
+                        <p style="color: #888; margin: 5px 0 0 0; font-size: 0.9rem;">Diagnósticos quincenales automáticos y análisis en tiempo real.</p>
                     </div>
                     
-                    <div style="display: flex; gap: 10px; align-items: center;">
+                    <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                         <select id="diag-cliente-filter" onchange="window.appDiagnostico.renderizarTarjetas()" style="background: #222; color: #fff; border: 1px solid #444; padding: 10px 15px; border-radius: 8px; outline: none; cursor: pointer; font-family: inherit; font-size: 0.9rem;">
                             <option value="TODOS">🏢 Todos los clientes</option>
                         </select>
+
+                        <button id="btn-descargar-excel-diag" onclick="window.appDiagnostico.descargarExcelFiltrado()" style="background: #2e7d32; color: #fff; border: 1px solid #4caf50; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+                            📥 Descargar Excel
+                        </button>
 
                         <button id="btn-iniciar-analisis" onclick="window.appDiagnostico.iniciarAnalisisEnCola()" style="background: #ffb74d; color: #111; border: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: transform 0.2s; box-shadow: 0 4px 10px rgba(255, 183, 77, 0.3);">
                             ▶ Iniciar Análisis Inteligente
@@ -161,10 +205,7 @@ class DiagnosticoEnVivo {
         `;
     }
 
-    renderizarTarjetas() {
-        const contenedor = document.getElementById('contenedor-tarjetas-falla');
-        if (!contenedor) return;
-
+    obtenerEquiposFiltradosActuales() {
         const buscador = document.getElementById('buscador-global');
         const termino = buscador ? buscador.value.toLowerCase().trim() : '';
 
@@ -184,7 +225,63 @@ class DiagnosticoEnVivo {
             });
         }
 
+        return { equiposAFiltrar, clienteFiltro };
+    }
+
+    formatearRespuestaIAHTML(textoGemini, idSerie, fechaAnalisis) {
+        const regexBotones = /\[BOTON:\s*([^\]]+)\]/gi;
+        let botonesHTML = '';
+        let match;
+
+        while ((match = regexBotones.exec(textoGemini)) !== null) {
+            let comando = match[1].trim().toLowerCase();
+            let colorBase = '#ffb74d';
+            let icono = '📡';
+
+            if (comando === 'reiniciar') { colorBase = '#f57c00'; icono = '⟳'; }
+            if (comando === 'configuracion') { colorBase = '#ffb74d'; icono = '⚙️'; }
+            if (comando === 'apagar') { colorBase = '#d32f2f'; icono = '⏻'; }
+            if (comando === 'encender') { colorBase = '#388e3c'; icono = '⏻'; }
+
+            botonesHTML += `
+                <button onclick="appSoporte.enviarSMS('${comando}', '${idSerie}')" style="background: ${colorBase}20; color: ${colorBase}; border: 1px solid ${colorBase}; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; font-weight: bold; width: 100%; transition: 0.2s; margin-top: 8px;" onmouseover="this.style.background='${colorBase}'; this.style.color='#111';" onmouseout="this.style.background='${colorBase}20'; this.style.color='${colorBase}';">
+                    ${icono} ENVIAR SMS: ${comando.toUpperCase()}
+                </button>
+            `;
+        }
+
+        let textoLimpio = textoGemini.replace(regexBotones, '').trim();
+        let badgeFecha = fechaAnalisis
+            ? `<span style="font-size: 0.72rem; color: #888; font-weight: normal;">🕒 ${fechaAnalisis}</span>`
+            : '';
+
+        return `
+            <div style="margin-bottom: 8px; border-bottom: 1px solid #333; padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <b style="color: #ffb74d;">Diagnóstico de PU-K:</b>
+                ${badgeFecha}
+            </div>
+            ${textoLimpio.replace(/\n/g, '<br>')}
+            <div style="display: flex; flex-direction: column; gap: 5px; margin-top: 10px;">
+                ${botonesHTML}
+            </div>
+        `;
+    }
+
+    actualizarContadorAnalizados() {
+        const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
+        const totalAnalizados = equiposAFiltrar.filter(u => u._diagnosticoRaw && !u._diagnosticoRaw.startsWith('Error')).length;
+        const contador = document.getElementById('diag-count-resueltos');
+        if (contador) contador.innerText = totalAnalizados;
+    }
+
+    renderizarTarjetas() {
+        const contenedor = document.getElementById('contenedor-tarjetas-falla');
+        if (!contenedor) return;
+
+        const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
+
         document.getElementById('diag-count-total').innerText = equiposAFiltrar.length;
+        this.actualizarContadorAnalizados();
 
         if (equiposAFiltrar.length === 0) {
             if (this.equiposConFalla.length > 0) {
@@ -221,6 +318,10 @@ class DiagnosticoEnVivo {
             unidad._lineaAsignada = linea;
 
             const idRespuestaIA = `ia-resp-${indexOriginal}`;
+            const tieneGuardado = Boolean(unidad._diagnosticoRaw);
+            const htmlGuardado = tieneGuardado
+                ? this.formatearRespuestaIAHTML(unidad._diagnosticoRaw, unidad._idSerie, unidad._fechaAnalisis)
+                : '';
 
             const tarjeta = document.createElement('div');
             tarjeta.style.cssText = `background: #1a1a1a; border-radius: 8px; border: 1px solid #333; overflow: hidden; display: flex; flex-direction: column;`;
@@ -245,12 +346,12 @@ class DiagnosticoEnVivo {
                         ${datosTriaje.mensaje}
                     </div>
                     
-                    <div id="${idRespuestaIA}" style="display: none; margin-top: 15px; padding: 10px; background: #111; border: 1px dashed #ffb74d; border-radius: 6px; color: #e0e0e0; font-size: 0.85rem; line-height: 1.4;"></div>
+                    <div id="${idRespuestaIA}" style="display: ${tieneGuardado ? 'block' : 'none'}; margin-top: 15px; padding: 10px; background: #111; border: 1px dashed #ffb74d; border-radius: 6px; color: #e0e0e0; font-size: 0.85rem; line-height: 1.4;">${htmlGuardado}</div>
                 </div>
                 
                 <div style="padding: 10px 15px; border-top: 1px solid #333; background: rgba(0,0,0,0.2);">
                     <button onclick="window.appDiagnostico.analizarEquipoIndividual(${indexOriginal})" style="width: 100%; background: transparent; color: #ffb74d; border: 1px solid #ffb74d; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s;">
-                        🧠 Solicitar Análisis IA
+                        ${tieneGuardado ? '🔄 Actualizar Análisis IA' : '🧠 Solicitar Análisis IA'}
                     </button>
                 </div>
             `;
@@ -260,7 +361,7 @@ class DiagnosticoEnVivo {
     }
 
     // ==========================================
-    // 2. CONEXIÓN REAL A LA IA Y GENERADOR DE BOTONES
+    // 3. ANÁLISIS INDIVIDUAL (SIN DESCARGAR EXCEL)
     // ==========================================
     async analizarEquipoIndividual(index) {
         const unidad = this.equiposConFalla[index];
@@ -271,7 +372,7 @@ class DiagnosticoEnVivo {
         if (!caja) return;
 
         caja.style.display = 'block';
-        caja.innerHTML = '<span style="color: #64b5f6;">🐕 PU-K analizando manuales y estado del equipo...</span>';
+        caja.innerHTML = '<span style="color: #64b5f6;">🐕 PU-K analizando manuales y guardando diagnóstico...</span>';
 
         const payload = {
             accion: 'diagnostico_puk',
@@ -285,10 +386,7 @@ class DiagnosticoEnVivo {
         };
 
         try {
-            // URL actualizada de Apps Script (la misma del cerebro de PU-K)
-            const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxua3f3WK8cOQVV8NGFHaRJ4D7omCK7CptzXtDprnTpooGY-fZxw7m5XoHQgQOAMa2V/exec";
-
-            const respuesta = await fetch(URL_APPS_SCRIPT, {
+            const respuesta = await fetch(this.urlAppsScript, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify(payload)
@@ -300,43 +398,25 @@ class DiagnosticoEnVivo {
                 throw new Error(dataJSON.error || "Falla desconocida en el servidor");
             }
 
-            let textoGemini = dataJSON.respuesta;
+            const textoGemini = dataJSON.respuesta;
+            const fechaGuardado = dataJSON.fecha || new Date().toLocaleString('es-MX');
 
-            const regexBotones = /\[BOTON:\s*([^\]]+)\]/gi;
-            let botonesHTML = '';
-            let match;
+            unidad._diagnosticoRaw = textoGemini;
+            unidad._diagnosticoIA = textoGemini.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
+            unidad._fechaAnalisis = fechaGuardado;
 
-            while ((match = regexBotones.exec(textoGemini)) !== null) {
-                let comando = match[1].trim().toLowerCase();
-                let colorBase = '#ffb74d';
-                let icono = '📡';
+            // Actualizar caché en memoria
+            this.diagnosticosGuardados[String(unidad._idSerie).trim()] = {
+                idSerie: unidad._idSerie,
+                economico: unidad._economico,
+                compania: unidad._compania,
+                estado: unidad._estado,
+                diagnostico: textoGemini,
+                fecha: fechaGuardado
+            };
 
-                if (comando === 'reiniciar') { colorBase = '#f57c00'; icono = '⟳'; }
-                if (comando === 'configuracion') { colorBase = '#ffb74d'; icono = '⚙️'; }
-                if (comando === 'apagar') { colorBase = '#d32f2f'; icono = '⏻'; }
-                if (comando === 'encender') { colorBase = '#388e3c'; icono = '⏻'; }
-
-                botonesHTML += `
-                    <button onclick="appSoporte.enviarSMS('${comando}', '${unidad._idSerie}')" style="background: ${colorBase}20; color: ${colorBase}; border: 1px solid ${colorBase}; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.8rem; font-weight: bold; width: 100%; transition: 0.2s; margin-top: 8px;" onmouseover="this.style.background='${colorBase}'; this.style.color='#111';" onmouseout="this.style.background='${colorBase}20'; this.style.color='${colorBase}';">
-                        ${icono} ENVIAR SMS: ${comando.toUpperCase()}
-                    </button>
-                `;
-            }
-
-            let textoLimpio = textoGemini.replace(regexBotones, '').trim();
-
-            unidad._diagnosticoIA = textoLimpio;
-
-            caja.innerHTML = `
-                <div style="margin-bottom: 8px; border-bottom: 1px solid #333; padding-bottom: 5px;">
-                    <b style="color: #ffb74d;">Diagnóstico de PU-K:</b>
-                </div>
-                ${textoLimpio.replace(/\n/g, '<br>')}
-                
-                <div style="display: flex; flex-direction: column; gap: 5px; margin-top: 10px;">
-                    ${botonesHTML}
-                </div>
-            `;
+            caja.innerHTML = this.formatearRespuestaIAHTML(textoGemini, unidad._idSerie, fechaGuardado);
+            this.actualizarContadorAnalizados();
 
         } catch (error) {
             caja.innerHTML = `<span style="color: #f44336;">❌ Ocurrió un error al contactar a PU-K: ${error.message}</span>`;
@@ -345,26 +425,15 @@ class DiagnosticoEnVivo {
     }
 
     // ==========================================
-    // 3. ANÁLISIS EN COLA Y EXPORTACIÓN A EXCEL
+    // 4. ANÁLISIS EN COLA (SIN DESCARGAR EXCEL)
     // ==========================================
     async iniciarAnalisisEnCola() {
         if (this.analisisEnProgreso) return;
 
-        const buscador = document.getElementById('buscador-global');
-        const termino = buscador ? buscador.value.toLowerCase().trim() : '';
-
-        const selectCliente = document.getElementById('diag-cliente-filter');
-        const clienteFiltro = selectCliente ? selectCliente.value : 'TODOS';
-
-        let targetIndexList = [];
-        this.equiposConFalla.forEach((u, indexReal) => {
-            let pasaFiltroCliente = (clienteFiltro === 'TODOS' || u._compania === clienteFiltro);
-            let pasaFiltroBusqueda = (termino === '' || Object.values(u).join(' ').toLowerCase().includes(termino));
-
-            if (pasaFiltroCliente && pasaFiltroBusqueda) {
-                targetIndexList.push(indexReal);
-            }
-        });
+        const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
+        const targetIndexList = equiposAFiltrar
+            .map(u => this.equiposConFalla.findIndex(orig => orig._idSerie === u._idSerie && orig._economico === u._economico))
+            .filter(idx => idx !== -1);
 
         if (targetIndexList.length === 0) {
             alert("No hay equipos en pantalla para analizar.");
@@ -378,58 +447,60 @@ class DiagnosticoEnVivo {
             btn.style.background = '#64b5f6';
         }
 
-        let resueltos = 0;
-        const contadorResueltos = document.getElementById('diag-count-resueltos');
-
         for (let idx of targetIndexList) {
             await this.analizarEquipoIndividual(idx);
-            resueltos++;
-            if (contadorResueltos) contadorResueltos.innerText = resueltos;
             await new Promise(resolve => setTimeout(resolve, 1500));
         }
 
         this.analisisEnProgreso = false;
         if (btn) {
-            btn.innerHTML = '✅ Análisis Completado (Descargando Excel...)';
+            btn.innerHTML = '✅ Análisis Completado y Guardado';
             btn.style.background = '#4caf50';
-
-            this.descargarReporteExcel(targetIndexList, clienteFiltro);
 
             setTimeout(() => {
                 btn.innerHTML = '▶ Iniciar Análisis Inteligente';
                 btn.style.background = '#ffb74d';
-                if (contadorResueltos) contadorResueltos.innerText = '0';
-            }, 4000);
+            }, 3500);
         }
     }
 
-    descargarReporteExcel(indicesAnalizados, clienteFiltro) {
-        try {
-            let datosExcel = indicesAnalizados.map(idx => {
-                let u = this.equiposConFalla[idx];
-                return {
-                    "Compañía": u._compania,
-                    "Económico": u._economico,
-                    "Marca/Modelo": u._marca + " " + u._modelo,
-                    "ID/Serie": u._idSerie,
-                    "Línea": u._lineaAsignada || 'S/N',
-                    "Estado Mapon": u._estado,
-                    "Último Reporte": u._ultimoReporte,
-                    "Diagnóstico de PU-K": u._diagnosticoIA
-                };
-            });
+    // ==========================================
+    // 5. DESCARGA INDEPENDIENTE DE EXCEL SEGÚN FILTRO
+    // ==========================================
+    descargarExcelFiltrado() {
+        const { equiposAFiltrar, clienteFiltro } = this.obtenerEquiposFiltradosActuales();
 
-            let hoja = XLSX.utils.json_to_sheet(datosExcel);
-            let libro = XLSX.utils.book_new();
+        if (equiposAFiltrar.length === 0) {
+            alert("No hay unidades visibles para descargar con el filtro actual.");
+            return;
+        }
+
+        try {
+            const datosExcel = equiposAFiltrar.map(u => ({
+                "Compañía": u._compania,
+                "Económico": u._economico,
+                "Marca/Modelo": u._marca + " " + u._modelo,
+                "ID/Serie": u._idSerie,
+                "Línea": u._lineaAsignada || 'S/N',
+                "Estado Mapon": u._estado,
+                "Último Reporte": u._ultimoReporte,
+                "Fecha Análisis": u._fechaAnalisis || 'Pendiente',
+                "Diagnóstico de PU-K": u._diagnosticoIA || 'Pendiente de análisis'
+            }));
+
+            const hoja = XLSX.utils.json_to_sheet(datosExcel);
+            const libro = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(libro, hoja, "Diagnostico_IA");
 
-            let nomCliente = clienteFiltro !== 'TODOS' ? clienteFiltro.replace(/[^a-z0-9]/gi, '_') : 'General';
-            let fecha = new Date().toISOString().slice(0, 10);
+            const nomCliente = clienteFiltro !== 'TODOS'
+                ? clienteFiltro.replace(/[^a-z0-9]/gi, '_')
+                : 'Todos_Los_Clientes';
+            const fecha = new Date().toISOString().slice(0, 10);
 
             XLSX.writeFile(libro, `Diagnostico_PUK_${nomCliente}_${fecha}.xlsx`);
         } catch (e) {
             console.error("Error al exportar Excel:", e);
-            alert("El análisis terminó, pero hubo un error al generar el Excel.");
+            alert("Hubo un error al generar el Excel: " + e.message);
         }
     }
 }
