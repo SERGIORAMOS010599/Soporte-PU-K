@@ -6,13 +6,14 @@ class DiagnosticoEnVivo {
         this.urlAppsScript = "https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec";
         this.equiposConFalla = [];
         this.clientesUnicos = [];
-        this.diagnosticosGuardados = {}; // Mapa normalizado { idNorm: { diagnostico, fecha, estado, ... } }
+        this.diagnosticosGuardados = {};
         this.analisisEnProgreso = false;
 
         this.triaje = {
             'NODATA (NOGPS)': { color: '#ffeb3b', mensaje: '⚠️ Sin señal GPS. Posible vehículo bajo techo, antena desconectada o módulo GPS dañado.' },
             'NODATA (NOPOWER)': { color: '#ff9800', mensaje: '🔴 Sin alimentación. Batería desconectada, fusible fundido o equipo saboteado.' },
             'NODATA (INSTALL)': { color: '#9c27b0', mensaje: '🟣 Equipo en modo instalación. No ha reportado su primera posición.' },
+            'OK (NOPOWER)': { color: '#ff9800', mensaje: '🟠 Reportando con batería de respaldo. Sin corriente principal.' },
             'DESCONOCIDO': { color: '#f44336', mensaje: '❌ Estado desconocido. Requiere revisión manual profunda.' }
         };
 
@@ -25,9 +26,28 @@ class DiagnosticoEnVivo {
         return String(valor || '').replace(/\.0$/, '').replace(/\s+/g, '').replace(/^0+/, '').toLowerCase();
     }
 
+    obtenerDiagnosticoClientePorEstado(estado) {
+        const estadoUp = String(estado || '').trim().toUpperCase();
+        if (estadoUp === 'NODATA (NOPOWER)') {
+            return 'Se detectó una interrupción en la alimentación eléctrica principal de la unidad, lo que ocasionó el agotamiento de la batería de respaldo del equipo GPS. Se recomienda programar una revisión física para verificar la batería del vehículo, fusibles y conexiones eléctricas.';
+        }
+        if (estadoUp === 'NODATA (NOGPS)') {
+            return 'El equipo mantiene comunicación con la plataforma, pero presenta pérdida de señal satelital (GPS). Esto suele ocurrir cuando la unidad permanece bajo techo, en sótanos o zonas con obstrucción. Se sugiere confirmar si el vehículo se encuentra a cielo abierto; de persistir, se requerirá revisión técnica de la antena.';
+        }
+        if (estadoUp === 'NODATA') {
+            return 'La unidad presenta una interrupción en la transmisión de datos hacia la plataforma. Nuestro equipo de soporte realizará pruebas de enlace y restablecimiento remoto; en caso de no recuperar señal, se coordinará una revisión técnica en campo.';
+        }
+        if (estadoUp === 'NODATA (INSTALL)') {
+            return 'El dispositivo se encuentra en proceso de instalación y aún no registra su primera transmisión válida en plataforma. Se está validando la configuración inicial para concluir el alta del servicio.';
+        }
+        if (estadoUp === 'OK (NOPOWER)') {
+            return 'La unidad continúa reportando en plataforma, pero operando únicamente con su batería interna de respaldo debido a una pérdida de corriente principal. Se recomienda revisar a la brevedad el sistema eléctrico y fusibles del vehículo para evitar la pérdida total de comunicación.';
+        }
+        return `La unidad presenta una intermitencia en su reporte hacia la plataforma (${estado || 'Sin estatus'}). Nuestro equipo de soporte técnico se encuentra evaluando el caso para indicar los pasos a seguir.`;
+    }
+
     parsearFechaAnalisis(fechaStr) {
         if (!fechaStr) return null;
-        // Formato esperado de Apps Script: "dd/MM/yyyy HH:mm"
         const match = String(fechaStr).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
         if (match) {
             const dia = parseInt(match[1], 10);
@@ -76,8 +96,11 @@ class DiagnosticoEnVivo {
             if (guardado && guardado.diagnostico) {
                 u._diagnosticoRaw = guardado.diagnostico;
                 u._diagnosticoIA = guardado.diagnostico.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
+                u._diagnosticoCliente = guardado.diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(u._estado);
                 u._fechaAnalisis = guardado.fecha || '';
                 u._estadoGuardado = guardado.estado || '';
+            } else {
+                u._diagnosticoCliente = this.obtenerDiagnosticoClientePorEstado(u._estado);
             }
         });
     }
@@ -143,17 +166,19 @@ class DiagnosticoEnVivo {
         });
 
         this.equiposConFalla = equiposFiltrados.map(unidad => {
+            const estadoUnidad = extraer(unidad, ["onlinestatus", "estado", "columna14"]) || 'Desconocido';
             return {
                 ...unidad,
                 _compania: extraer(unidad, ["compania", "company", "cliente", "columna0"]) || 'Sin asignar',
                 _economico: extraer(unidad, ["economico", "name", "unidad", "columna1"]) || 'S/N',
                 _idSerie: extraer(unidad, ["numdeserie", "serie", "imei", "iddisp", "columna10", "columna8", "columna6"]) || 'S/N',
-                _estado: extraer(unidad, ["onlinestatus", "estado", "columna14"]) || 'Desconocido',
+                _estado: estadoUnidad,
                 _ultimoReporte: extraer(unidad, ["lastdatareceived", "ultimoreporte", "reporte", "columna15"]) || 'Sin fecha',
                 _marca: extraer(unidad, ["marca", "vehiclebrand", "columna2"]) || '-',
                 _modelo: extraer(unidad, ["modelo", "vehiclemodel", "columna3"]) || '-',
                 _diagnosticoRaw: '',
                 _diagnosticoIA: 'Pendiente de análisis',
+                _diagnosticoCliente: this.obtenerDiagnosticoClientePorEstado(estadoUnidad),
                 _fechaAnalisis: '',
                 _estadoGuardado: ''
             };
@@ -195,7 +220,7 @@ class DiagnosticoEnVivo {
                         <h2 style="color: #ffb74d; margin: 0; display: flex; align-items: center; gap: 10px;">
                             <span style="font-size: 1.5rem;">🩺</span> Centro de Diagnóstico PU-K
                         </h2>
-                        <p style="color: #888; margin: 5px 0 0 0; font-size: 0.9rem;">Diagnósticos quincenales automáticos y análisis en tiempo real.</p>
+                        <p style="color: #888; margin: 5px 0 0 0; font-size: 0.9rem;">Diagnósticos técnicos estructurados y reportes formales para cliente.</p>
                     </div>
                     
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
@@ -224,8 +249,27 @@ class DiagnosticoEnVivo {
                     </div>
                 </div>
 
-                <div id="contenedor-tarjetas-falla" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 15px;">
+                <div id="contenedor-tarjetas-falla" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 15px;">
                     <p style="color: #666; width: 100%; text-align: center; grid-column: 1 / -1; padding: 40px;">Esperando datos de Mapon...</p>
+                </div>
+            </div>
+
+            <!-- MODAL DIAGNÓSTICO CLIENTE -->
+            <div id="modal-diag-cliente" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 9999; align-items: center; justify-content: center; padding: 20px;" onclick="if(event.target.id==='modal-diag-cliente') window.appDiagnostico.cerrarModalCliente()">
+                <div style="background: #181818; border: 1px solid #ffb74d; border-radius: 10px; max-width: 560px; width: 100%; overflow: hidden; box-shadow: 0 12px 35px rgba(0,0,0,0.6);">
+                    <div style="padding: 14px 18px; background: #222; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center;">
+                        <h3 style="margin: 0; color: #ffb74d; font-size: 1.05rem;">👤 Diagnóstico para Cliente</h3>
+                        <button onclick="window.appDiagnostico.cerrarModalCliente()" style="background: transparent; border: none; color: #aaa; font-size: 1.3rem; cursor: pointer; line-height: 1;">&times;</button>
+                    </div>
+                    <div id="modal-diag-cliente-body" style="padding: 18px; color: #ddd; font-size: 0.9rem; line-height: 1.5;"></div>
+                    <div style="padding: 12px 18px; background: #141414; border-top: 1px solid #333; display: flex; justify-content: flex-end; gap: 10px;">
+                        <button id="btn-copiar-diag-cliente" onclick="window.appDiagnostico.copiarDiagnosticoCliente()" style="background: #2e7d32; color: #fff; border: 1px solid #4caf50; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: bold;">
+                            📋 Copiar para Cliente
+                        </button>
+                        <button onclick="window.appDiagnostico.cerrarModalCliente()" style="background: #333; color: #fff; border: 1px solid #555; padding: 8px 14px; border-radius: 6px; cursor: pointer;">
+                            Cerrar
+                        </button>
+                    </div>
                 </div>
             </div>
         `;
@@ -276,17 +320,22 @@ class DiagnosticoEnVivo {
             `;
         }
 
-        let textoLimpio = textoGemini.replace(regexBotones, '').trim();
+        let textoLimpio = textoGemini
+            .replace(regexBotones, '')
+            .trim()
+            .replace(/\*\*(.*?)\*\*/g, '<strong style="color:#fff;">$1</strong>')
+            .replace(/\n/g, '<br>');
+
         let badgeFecha = fechaAnalisis
             ? `<span style="font-size: 0.72rem; color: #888; font-weight: normal;">🕒 ${fechaAnalisis}</span>`
             : '';
 
         return `
             <div style="margin-bottom: 8px; border-bottom: 1px solid #333; padding-bottom: 5px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-                <b style="color: #ffb74d;">Diagnóstico de PU-K:</b>
+                <b style="color: #ffb74d;">Diagnóstico Técnico PU-K:</b>
                 ${badgeFecha}
             </div>
-            ${textoLimpio.replace(/\n/g, '<br>')}
+            ${textoLimpio}
             <div style="display: flex; flex-direction: column; gap: 5px; margin-top: 10px;">
                 ${botonesHTML}
             </div>
@@ -374,9 +423,12 @@ class DiagnosticoEnVivo {
                     <div id="${idRespuestaIA}" style="display: ${tieneGuardado ? 'block' : 'none'}; margin-top: 15px; padding: 10px; background: #111; border: 1px dashed #ffb74d; border-radius: 6px; color: #e0e0e0; font-size: 0.85rem; line-height: 1.4;">${htmlGuardado}</div>
                 </div>
                 
-                <div style="padding: 10px 15px; border-top: 1px solid #333; background: rgba(0,0,0,0.2);">
-                    <button id="${idBtnIA}" onclick="window.appDiagnostico.analizarEquipoIndividual(${indexOriginal})" style="width: 100%; background: transparent; color: #ffb74d; border: 1px solid #ffb74d; padding: 8px; border-radius: 4px; cursor: pointer; font-weight: bold; transition: 0.2s;">
-                        ${tieneGuardado ? '🔄 Actualizar Análisis IA' : '🧠 Solicitar Análisis IA'}
+                <div style="padding: 10px 12px; border-top: 1px solid #333; background: rgba(0,0,0,0.2); display: flex; gap: 8px;">
+                    <button id="${idBtnIA}" onclick="window.appDiagnostico.analizarEquipoIndividual(${indexOriginal})" style="flex: 1; background: transparent; color: #ffb74d; border: 1px solid #ffb74d; padding: 8px 6px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.78rem; transition: 0.2s;">
+                        ${tieneGuardado ? '🔄 Actualizar IA' : '🧠 Análisis IA'}
+                    </button>
+                    <button onclick="window.appDiagnostico.abrirModalDiagnosticoCliente(${indexOriginal})" style="flex: 1; background: #1e3a5f; color: #90caf9; border: 1px solid #42a5f5; padding: 8px 6px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 0.78rem; transition: 0.2s;">
+                        👤 Diagnóstico Cliente
                     </button>
                 </div>
             `;
@@ -386,7 +438,67 @@ class DiagnosticoEnVivo {
     }
 
     // ==========================================
-    // 3. ANÁLISIS INDIVIDUAL CON VALIDACIÓN DE 48H Y CAMBIO DE ESTADO
+    // MODAL: DIAGNÓSTICO FORMAL PARA CLIENTE
+    // ==========================================
+    abrirModalDiagnosticoCliente(index) {
+        const unidad = this.equiposConFalla[index];
+        if (!unidad) return;
+
+        const modal = document.getElementById('modal-diag-cliente');
+        const body = document.getElementById('modal-diag-cliente-body');
+        if (!modal || !body) return;
+
+        const textoCliente = unidad._diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(unidad._estado);
+
+        this._ultimoTextoCopiable = [
+            `REPORTE DE DIAGNÓSTICO - IDT TECNOLOGÍAS`,
+            `Cliente: ${unidad._compania}`,
+            `Unidad: ${unidad._economico} (${unidad._marca} ${unidad._modelo})`,
+            `ID/Serie: ${unidad._idSerie}`,
+            `Estatus en Plataforma: ${unidad._estado}`,
+            `Último Reporte: ${unidad._ultimoReporte}`,
+            ``,
+            `Diagnóstico:`,
+            textoCliente
+        ].join('\n');
+
+        body.innerHTML = `
+            <div style="background: #111; border: 1px solid #333; border-radius: 6px; padding: 12px; margin-bottom: 14px; font-size: 0.85rem;">
+                <div><strong style="color: #ffb74d;">Compañía:</strong> ${unidad._compania}</div>
+                <div><strong style="color: #ffb74d;">Económico:</strong> ${unidad._economico} &nbsp;|&nbsp; <strong style="color: #ffb74d;">Equipo:</strong> ${unidad._marca} ${unidad._modelo}</div>
+                <div><strong style="color: #ffb74d;">ID/Serie:</strong> ${unidad._idSerie}</div>
+                <div><strong style="color: #ffb74d;">Estado Mapon:</strong> ${unidad._estado} &nbsp;|&nbsp; <strong style="color: #ffb74d;">Último Reporte:</strong> ${unidad._ultimoReporte}</div>
+            </div>
+            <div style="background: rgba(66, 165, 245, 0.08); border-left: 3px solid #42a5f5; padding: 12px 14px; border-radius: 6px; color: #f5f5f5;">
+                <div style="font-weight: bold; color: #90caf9; margin-bottom: 6px;">Diagnóstico Formal:</div>
+                ${textoCliente}
+            </div>
+        `;
+
+        modal.style.display = 'flex';
+    }
+
+    cerrarModalCliente() {
+        const modal = document.getElementById('modal-diag-cliente');
+        if (modal) modal.style.display = 'none';
+    }
+
+    async copiarDiagnosticoCliente() {
+        if (!this._ultimoTextoCopiable) return;
+        const btn = document.getElementById('btn-copiar-diag-cliente');
+        try {
+            await navigator.clipboard.writeText(this._ultimoTextoCopiable);
+            if (btn) {
+                btn.innerText = '✅ Copiado';
+                setTimeout(() => { btn.innerText = '📋 Copiar para Cliente'; }, 2000);
+            }
+        } catch (e) {
+            alert("No se pudo copiar automáticamente. Selecciona el texto manualmente.");
+        }
+    }
+
+    // ==========================================
+    // 3. ANÁLISIS INDIVIDUAL MANUAL CON IA
     // ==========================================
     async analizarEquipoIndividual(index, esAutomaticoEnCola = false) {
         const unidad = this.equiposConFalla[index];
@@ -403,7 +515,6 @@ class DiagnosticoEnVivo {
             const LIMITE_48H_MS = 48 * 60 * 60 * 1000;
             const menosDe48Horas = fechaMs !== null && (Date.now() - fechaMs) < LIMITE_48H_MS;
 
-            // Solo advierte si han pasado menos de 48h Y el estado del equipo sigue igual
             if (menosDe48Horas && estadoNoCambio) {
                 const confirmar = confirm("¿Está seguro de actualizar el diagnóstico? No se han detectado cambios desde el último estado del equipo.");
                 if (!confirmar) return;
@@ -442,16 +553,15 @@ class DiagnosticoEnVivo {
             });
 
             const dataJSON = await respuesta.json();
-
-            if (!dataJSON.success) {
-                throw new Error(dataJSON.error || "Falla desconocida en el servidor");
-            }
+            if (!dataJSON.success) throw new Error(dataJSON.error || "Falla desconocida en el servidor");
 
             const textoGemini = dataJSON.respuesta;
             const fechaGuardado = dataJSON.fecha || new Date().toLocaleString('es-MX');
+            const textoCliente = dataJSON.diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(unidad._estado);
 
             unidad._diagnosticoRaw = textoGemini;
             unidad._diagnosticoIA = textoGemini.replace(/\[BOTON:\s*[^\]]+\]/gi, '').trim();
+            unidad._diagnosticoCliente = textoCliente;
             unidad._fechaAnalisis = fechaGuardado;
             unidad._estadoGuardado = unidad._estado;
 
@@ -461,6 +571,7 @@ class DiagnosticoEnVivo {
                 compania: unidad._compania,
                 estado: unidad._estado,
                 diagnostico: textoGemini,
+                diagnosticoCliente: textoCliente,
                 fecha: fechaGuardado
             };
 
@@ -469,7 +580,7 @@ class DiagnosticoEnVivo {
 
             if (btn) {
                 btn.disabled = false;
-                btn.innerText = '🔄 Actualizar Análisis IA';
+                btn.innerText = '🔄 Actualizar IA';
             }
 
         } catch (error) {
@@ -477,10 +588,11 @@ class DiagnosticoEnVivo {
             unidad._diagnosticoIA = "Error al analizar: " + error.message;
             if (btn) {
                 btn.disabled = false;
-                btn.innerText = tieneGuardado ? '🔄 Actualizar Análisis IA' : '🧠 Solicitar Análisis IA';
+                btn.innerText = tieneGuardado ? '🔄 Actualizar IA' : '🧠 Análisis IA';
             }
         }
     }
+
     // ==========================================
     // 4. ANÁLISIS EN COLA (1 SOLA PETICIÓN POR REGLAS LOCALES)
     // ==========================================
@@ -534,7 +646,6 @@ class DiagnosticoEnVivo {
             const data = await respuesta.json();
             if (!data.success) throw new Error(data.error || "Error al procesar el lote.");
 
-            // Guardar resultados en caché local y refrescar tarjetas
             Object.assign(this.diagnosticosGuardados, data.resultados || {});
             this.aplicarDiagnosticosGuardadosAEquipos();
             this.renderizarTarjetas();
@@ -564,7 +675,7 @@ class DiagnosticoEnVivo {
     }
 
     // ==========================================
-    // 5. DESCARGA INDEPENDIENTE DE EXCEL SEGÚN FILTRO
+    // 5. DESCARGA DE EXCEL (CON DIAGNÓSTICO FORMAL PARA CLIENTE)
     // ==========================================
     descargarExcelFiltrado() {
         const { equiposAFiltrar, clienteFiltro } = this.obtenerEquiposFiltradosActuales();
@@ -580,23 +691,22 @@ class DiagnosticoEnVivo {
                 "Económico": u._economico,
                 "Marca/Modelo": u._marca + " " + u._modelo,
                 "ID/Serie": u._idSerie,
-                "Línea": u._lineaAsignada || 'S/N',
-                "Estado Mapon": u._estado,
+                "Estado Plataforma": u._estado,
                 "Último Reporte": u._ultimoReporte,
-                "Fecha Análisis": u._fechaAnalisis || 'Pendiente',
-                "Diagnóstico de PU-K": u._diagnosticoIA || 'Pendiente de análisis'
+                "Fecha Análisis": u._fechaAnalisis || 'Al día',
+                "Diagnóstico": u._diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(u._estado)
             }));
 
             const hoja = XLSX.utils.json_to_sheet(datosExcel);
             const libro = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(libro, hoja, "Diagnostico_IA");
+            XLSX.utils.book_append_sheet(libro, hoja, "Diagnostico_Cliente");
 
             const nomCliente = clienteFiltro !== 'TODOS'
                 ? clienteFiltro.replace(/[^a-z0-9]/gi, '_')
                 : 'Todos_Los_Clientes';
             const fecha = new Date().toISOString().slice(0, 10);
 
-            XLSX.writeFile(libro, `Diagnostico_PUK_${nomCliente}_${fecha}.xlsx`);
+            XLSX.writeFile(libro, `Reporte_Diagnostico_${nomCliente}_${fecha}.xlsx`);
         } catch (e) {
             console.error("Error al exportar Excel:", e);
             alert("Hubo un error al generar el Excel: " + e.message);
