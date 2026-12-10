@@ -3,47 +3,55 @@
 class InventarioSatelital {
     constructor() {
         this.tbody = document.getElementById('tbody-satelitales');
-        this.inventario = []; 
+        this.inventario = [];
         this.datosMostrados = [];
         this.sheetId = '1JpRyU-cFuGpmZpfuTil7FicbyFUrX3GS_nMUZLSUKKM';
         this.urlAppsScript = 'https://script.google.com/macros/s/AKfycbxua3f3WK8cOQVV8NGFHaRJ4D7omCK7CptzXtDprnTpooGY-fZxw7m5XoHQgQOAMa2V/exec';
-        
+
         this.modoSeleccion = false;
         this.sortCol = '';
         this.sortAsc = true;
+        this.textoBusqueda = '';
+        this.filtrosAvanzados = {
+            cliente: '',
+            estado: '',
+            fechaInicio: '',
+            fechaFin: ''
+        };
+
         this.cargarDatos();
     }
 
     // --- LÓGICA DE SELECCIÓN ---
     toggleModoSeleccion() {
         this.modoSeleccion = !this.modoSeleccion;
-        
+
         const btnActivar = document.getElementById('btn-activar-sat-seleccion');
         const btnCancelar = document.getElementById('btn-cancelar-sat-seleccion');
         const btnEnviar = document.getElementById('btn-enviar-sat-stock');
         const btnAgregar = document.getElementById('btn-agregar-satelital');
-        
+
         const thCheck = document.querySelector('th.col-check-sat');
         const tdChecks = document.querySelectorAll('td.col-check-sat');
 
         if (this.modoSeleccion) {
-            if(btnActivar) btnActivar.classList.add('oculto');
-            if(btnAgregar) btnAgregar.classList.add('oculto');
-            if(btnCancelar) btnCancelar.classList.remove('oculto');
-            if(btnEnviar) btnEnviar.classList.remove('oculto');
-            if(thCheck) thCheck.classList.remove('oculto');
+            if (btnActivar) btnActivar.classList.add('oculto');
+            if (btnAgregar) btnAgregar.classList.add('oculto');
+            if (btnCancelar) btnCancelar.classList.remove('oculto');
+            if (btnEnviar) btnEnviar.classList.remove('oculto');
+            if (thCheck) thCheck.classList.remove('oculto');
             tdChecks.forEach(td => td.classList.remove('oculto'));
         } else {
-            if(btnActivar) btnActivar.classList.remove('oculto');
-            if(btnAgregar) btnAgregar.classList.remove('oculto');
-            if(btnCancelar) btnCancelar.classList.add('oculto');
-            if(btnEnviar) btnEnviar.classList.add('oculto');
-            if(thCheck) thCheck.classList.add('oculto');
+            if (btnActivar) btnActivar.classList.remove('oculto');
+            if (btnAgregar) btnAgregar.classList.remove('oculto');
+            if (btnCancelar) btnCancelar.classList.add('oculto');
+            if (btnEnviar) btnEnviar.classList.add('oculto');
+            if (thCheck) thCheck.classList.add('oculto');
             tdChecks.forEach(td => td.classList.add('oculto'));
-            
+
             const checkAll = document.getElementById('check-all-sat');
             if (checkAll) checkAll.checked = false;
-            this.toggleTodos({checked: false});
+            this.toggleTodos({ checked: false });
         }
     }
 
@@ -55,16 +63,16 @@ class InventarioSatelital {
     async cargarDatos() {
         if (!this.tbody) return;
         this.tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding: 40px; color:#ffb74d; font-size:1.2rem;">⏳ Conectando satélites y descargando inventario... 📡</td></tr>';
-        
+
         const urlSatelitales = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Satelitales')}`;
-        
+
         try {
             const respuesta = await fetch(urlSatelitales);
             const texto = await respuesta.text();
             const json = JSON.parse(texto.substring(47).slice(0, -2));
-            
+
             this.inventario = [];
-            
+
             json.table.rows.forEach(row => {
                 if (row && row.c) {
                     const val = (col) => row.c[col] ? (row.c[col].f || row.c[col].v) : '';
@@ -86,13 +94,79 @@ class InventarioSatelital {
                     }
                 }
             });
-            
-            this.datosMostrados = [...this.inventario];
-            this.renderizarTabla(this.datosMostrados);
+
+            // Sincronizar con el buscador global antes de renderizar
+            const buscador = document.getElementById('buscador-global');
+            if (buscador) {
+                this.textoBusqueda = buscador.value || '';
+            }
+
+            this.aplicarFiltrosYRenderizar();
         } catch (error) {
             console.error(error);
             this.tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; color:#ff4c4c; padding: 20px;">❌ Error al descargar datos.</td></tr>`;
         }
+    }
+
+    // --- MOTOR UNIFICADO: FILTROS AVANZADOS + BUSCADOR GLOBAL + ORDEN ---
+    aplicarFiltrosYRenderizar() {
+        const clienteFiltro = String(this.filtrosAvanzados.cliente || '').toLowerCase();
+        const estadoFiltro = String(this.filtrosAvanzados.estado || '').toLowerCase();
+        const fechaInicio = this.filtrosAvanzados.fechaInicio || '';
+        const fechaFin = this.filtrosAvanzados.fechaFin || '';
+        const query = String(this.textoBusqueda || '').toLowerCase().trim();
+        const dateRegex = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+
+        this.datosMostrados = this.inventario.filter(eq => {
+            const pasaCliente = clienteFiltro === '' || String(eq.cliente).toLowerCase() === clienteFiltro;
+            const pasaEstado = estadoFiltro === '' || String(eq.estado).toLowerCase() === estadoFiltro;
+
+            let pasaFecha = true;
+            if (fechaInicio || fechaFin) {
+                if (dateRegex.test(eq.fechaVen)) {
+                    const isoVen = eq.fechaVen.replace(dateRegex, '$3-$2-$1');
+                    if (fechaInicio && isoVen < fechaInicio) pasaFecha = false;
+                    if (fechaFin && isoVen > fechaFin) pasaFecha = false;
+                } else {
+                    pasaFecha = false;
+                }
+            }
+
+            const pasaBusqueda = query === '' || Object.values(eq).some(valor =>
+                String(valor).toLowerCase().includes(query)
+            );
+
+            return pasaCliente && pasaEstado && pasaFecha && pasaBusqueda;
+        });
+
+        if (this.sortCol) {
+            this.aplicarOrden();
+        }
+
+        this.renderizarTabla(this.datosMostrados);
+    }
+
+    aplicarOrden() {
+        const columna = this.sortCol;
+        if (!columna) return;
+
+        const dateRegex = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+        this.datosMostrados.sort((a, b) => {
+            let valA = String(a[columna] || '').toLowerCase();
+            let valB = String(b[columna] || '').toLowerCase();
+
+            if (dateRegex.test(valA)) valA = valA.replace(dateRegex, '$3$2$1');
+            if (dateRegex.test(valB)) valB = valB.replace(dateRegex, '$3$2$1');
+
+            if (!isNaN(valA) && !isNaN(valB) && valA !== '' && valB !== '') {
+                valA = parseFloat(valA);
+                valB = parseFloat(valB);
+            }
+
+            if (valA < valB) return this.sortAsc ? -1 : 1;
+            if (valA > valB) return this.sortAsc ? 1 : -1;
+            return 0;
+        });
     }
 
     renderizarTabla(datos) {
@@ -137,18 +211,15 @@ class InventarioSatelital {
     }
 
     filtrarTabla(texto) {
-        const query = texto.toLowerCase().trim();
-        this.datosMostrados = this.inventario.filter(eq =>
-            Object.values(eq).some(valor => String(valor).toLowerCase().includes(query))
-        );
-        this.renderizarTabla(this.datosMostrados);
+        this.textoBusqueda = texto || '';
+        this.aplicarFiltrosYRenderizar();
     }
 
     // --- ACCIÓN DE ENVIAR A STOCK ---
     async enviarSeleccionadosAStock() {
         const checkboxes = document.querySelectorAll('.check-item-sat:checked');
         if (checkboxes.length === 0) return alert("⚠️ Selecciona al menos un equipo satelital.");
-        
+
         const esnsSeleccionados = Array.from(checkboxes).map(cb => cb.value);
         if (!confirm(`📦 ¿Mover ${esnsSeleccionados.length} satelital(es) de regreso al Stock General?`)) return;
 
@@ -165,9 +236,9 @@ class InventarioSatelital {
 
             if (respuesta.success) {
                 alert(`✅ ¡Éxito! ${respuesta.mensaje}`);
-                this.toggleModoSeleccion(); 
-                this.cargarDatos(); 
-                if (window.appStock) window.appStock.cargarDatos(); 
+                this.toggleModoSeleccion();
+                this.cargarDatos();
+                if (window.appStock) window.appStock.cargarDatos();
             } else {
                 alert("❌ Error: " + respuesta.error);
             }
@@ -236,7 +307,7 @@ class InventarioSatelital {
         const fActVal = document.getElementById('add-sat-fAct').value;
         const fVenVal = document.getElementById('add-sat-fVen').value;
         const formatFecha = (fechaISO) => {
-            if(!fechaISO) return '';
+            if (!fechaISO) return '';
             const [year, month, day] = fechaISO.split('-');
             return `${day}/${month}/${year}`;
         };
@@ -247,8 +318,8 @@ class InventarioSatelital {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ 
-                    accion: "agregar_satelital", 
+                body: JSON.stringify({
+                    accion: "agregar_satelital",
                     esn: esnInput,
                     auth: document.getElementById('add-sat-auth').value,
                     modelo: document.getElementById('add-sat-modelo').value,
@@ -261,7 +332,7 @@ class InventarioSatelital {
             const respuesta = await peticion.json();
             if (respuesta.success) {
                 document.getElementById('modal-satelital').remove();
-                this.cargarDatos(); 
+                this.cargarDatos();
                 alert("✅ Equipo Satelital agregado con éxito.");
             } else {
                 alert("❌ Error: " + respuesta.error);
@@ -276,11 +347,11 @@ class InventarioSatelital {
     abrirEdicion(esn) {
         const equipo = this.inventario.find(e => e.esn === esn);
         if (!equipo) return;
-        
+
         if (document.getElementById('modal-satelital')) document.getElementById('modal-satelital').remove();
 
         const toISODate = (fechaStr) => {
-            if (!fechaStr || fechaStr.includes('-')) return fechaStr; 
+            if (!fechaStr || fechaStr.includes('-')) return fechaStr;
             const partes = fechaStr.split('/');
             if (partes.length === 3) {
                 return `${partes[2]}-${partes[1].padStart(2, '0')}-${partes[0].padStart(2, '0')}`;
@@ -353,7 +424,7 @@ class InventarioSatelital {
         btn.innerText = "Guardando... ⏳"; btn.disabled = true;
 
         const formatFecha = (fechaISO) => {
-            if(!fechaISO) return '';
+            if (!fechaISO) return '';
             const [year, month, day] = fechaISO.split('-');
             return `${day}/${month}/${year}`;
         };
@@ -362,8 +433,8 @@ class InventarioSatelital {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ 
-                    accion: "editar_satelital", 
+                body: JSON.stringify({
+                    accion: "editar_satelital",
                     esnOriginal: esnOriginal,
                     nuevoEsn: document.getElementById('sat-esn').value,
                     nuevoAuth: document.getElementById('sat-auth').value,
@@ -381,7 +452,7 @@ class InventarioSatelital {
             const respuesta = await peticion.json();
             if (respuesta.success) {
                 document.getElementById('modal-satelital').remove();
-                this.cargarDatos(); 
+                this.cargarDatos();
             } else {
                 alert("❌ Error: " + respuesta.error);
                 btn.innerText = "💾 Guardar Cambios"; btn.disabled = false;
@@ -399,7 +470,7 @@ class InventarioSatelital {
 
         const fechaAct = new Date(fechaActVal);
         fechaAct.setMonth(fechaAct.getMonth() + 1);
-        
+
         const year = fechaAct.getFullYear();
         const month = String(fechaAct.getMonth() + 1).padStart(2, '0');
         const day = String(fechaAct.getDate()).padStart(2, '0');
@@ -423,24 +494,7 @@ class InventarioSatelital {
         });
         if (thElement) thElement.classList.add(this.sortAsc ? 'asc' : 'desc');
 
-        this.datosMostrados.sort((a, b) => {
-            let valA = String(a[columna] || '').toLowerCase();
-            let valB = String(b[columna] || '').toLowerCase();
-
-            const dateRegex = /^(\d{2})\/(\d{2})\/(\d{4})$/;
-            if (dateRegex.test(valA)) valA = valA.replace(dateRegex, '$3$2$1');
-            if (dateRegex.test(valB)) valB = valB.replace(dateRegex, '$3$2$1');
-
-            if (!isNaN(valA) && !isNaN(valB) && valA !== '' && valB !== '') {
-                valA = parseFloat(valA);
-                valB = parseFloat(valB);
-            }
-
-            if (valA < valB) return this.sortAsc ? -1 : 1;
-            if (valA > valB) return this.sortAsc ? 1 : -1;
-            return 0;
-        });
-
+        this.aplicarOrden();
         this.renderizarTabla(this.datosMostrados);
     }
 
@@ -449,9 +503,13 @@ class InventarioSatelital {
     // ==========================================
     abrirFiltrosAvanzados() {
         if (document.getElementById('modal-filtros-sat')) document.getElementById('modal-filtros-sat').remove();
-        
+
         const clientes = [...new Set(this.inventario.map(e => e.cliente))].filter(c => c && c !== 'Sin Asignar').sort();
-        const opcionesCliente = clientes.map(c => `<option value="${c}">${c}</option>`).join('');
+        const opcionesCliente = clientes.map(c =>
+            `<option value="${c}" ${this.filtrosAvanzados.cliente === c ? 'selected' : ''}>${c}</option>`
+        ).join('');
+
+        const f = this.filtrosAvanzados;
 
         const modalHTML = `
             <div id="modal-filtros-sat" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: flex; justify-content: center; align-items: center;">
@@ -471,20 +529,20 @@ class InventarioSatelital {
                             <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado del Equipo:</label>
                             <select id="filtro-estado" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
                                 <option value="">-- Todos los Estados --</option>
-                                <option value="NUEVO">NUEVO</option>
-                                <option value="ACTIVO">ACTIVO</option>
-                                <option value="BAJA">BAJA</option>
-                                <option value="SUSPENDIDO">SUSPENDIDO</option>
+                                <option value="NUEVO" ${f.estado === 'NUEVO' ? 'selected' : ''}>NUEVO</option>
+                                <option value="ACTIVO" ${f.estado === 'ACTIVO' ? 'selected' : ''}>ACTIVO</option>
+                                <option value="BAJA" ${f.estado === 'BAJA' ? 'selected' : ''}>BAJA</option>
+                                <option value="SUSPENDIDO" ${f.estado === 'SUSPENDIDO' ? 'selected' : ''}>SUSPENDIDO</option>
                             </select>
                         </div>
                         <div style="display: flex; gap: 15px;">
                             <div style="flex: 1;">
                                 <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Vencimiento Desde:</label>
-                                <input type="date" id="filtro-fecha-inicio" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; color-scheme: dark;">
+                                <input type="date" id="filtro-fecha-inicio" value="${f.fechaInicio}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; color-scheme: dark;">
                             </div>
                             <div style="flex: 1;">
                                 <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Vencimiento Hasta:</label>
-                                <input type="date" id="filtro-fecha-fin" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; color-scheme: dark;">
+                                <input type="date" id="filtro-fecha-fin" value="${f.fechaFin}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; color-scheme: dark;">
                             </div>
                         </div>
                     </div>
@@ -498,42 +556,31 @@ class InventarioSatelital {
         `;
         document.body.insertAdjacentHTML('beforeend', modalHTML);
     }
-    
+
     aplicarFiltrosAvanzados() {
-        const clienteFiltro = document.getElementById('filtro-cliente').value.toLowerCase();
-        const estadoFiltro = document.getElementById('filtro-estado').value.toLowerCase();
-        const fechaInicio = document.getElementById('filtro-fecha-inicio').value;
-        const fechaFin = document.getElementById('filtro-fecha-fin').value;
+        this.filtrosAvanzados = {
+            cliente: document.getElementById('filtro-cliente').value,
+            estado: document.getElementById('filtro-estado').value,
+            fechaInicio: document.getElementById('filtro-fecha-inicio').value,
+            fechaFin: document.getElementById('filtro-fecha-fin').value
+        };
 
-        this.datosMostrados = this.inventario.filter(eq => {
-            let pasaCliente = clienteFiltro === "" || String(eq.cliente).toLowerCase() === clienteFiltro;
-            let pasaEstado = estadoFiltro === "" || String(eq.estado).toLowerCase() === estadoFiltro;
-            let pasaFecha = true;
-
-            if (fechaInicio || fechaFin) {
-                const dateRegex = /^(\d{2})\/(\d{2})\/(\d{4})$/;
-                if (dateRegex.test(eq.fechaVen)) {
-                    let isoVen = eq.fechaVen.replace(dateRegex, '$3-$2-$1');
-                    if (fechaInicio && isoVen < fechaInicio) pasaFecha = false;
-                    if (fechaFin && isoVen > fechaFin) pasaFecha = false;
-                } else {
-                    pasaFecha = false;
-                }
-            }
-
-            return pasaCliente && pasaEstado && pasaFecha;
-        });
-
-        this.renderizarTabla(this.datosMostrados);
+        this.aplicarFiltrosYRenderizar();
         document.getElementById('modal-filtros-sat').remove();
     }
-    
-limpiarFiltrosAvanzados() {
-        this.datosMostrados = [...this.inventario];
-        this.renderizarTabla(this.datosMostrados);
+
+    limpiarFiltrosAvanzados() {
+        this.filtrosAvanzados = {
+            cliente: '',
+            estado: '',
+            fechaInicio: '',
+            fechaFin: ''
+        };
+
+        this.aplicarFiltrosYRenderizar();
         document.getElementById('modal-filtros-sat').remove();
-    } 
-}    
+    }
+}
 
 // INICIALIZACIÓN
 document.addEventListener('DOMContentLoaded', () => {
