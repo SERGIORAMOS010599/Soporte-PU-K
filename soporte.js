@@ -709,12 +709,58 @@ class SoporteTecnico {
 
             if (data.error) throw new Error(data.error);
 
+            const eq = this.equipoSeleccionado;
+            const lineaNueva = (data.linea && data.linea !== 'Sin dato' && data.linea !== 'N/A') ? String(data.linea).trim() : '';
+            const iccidNuevo = (data.iccid && data.iccid !== 'Sin dato' && data.iccid !== 'N/A') ? String(data.iccid).trim() : '';
+
             const spanDetLinea = document.getElementById('det-linea');
-            if (spanDetLinea && data.linea && data.linea !== 'Sin dato') {
-                spanDetLinea.innerHTML = `<b style="color:#00e676;">${data.linea}</b>`;
+            if (spanDetLinea && lineaNueva) {
+                spanDetLinea.innerHTML = `<b style="color:#00e676;">${lineaNueva}</b>`;
             }
-            if (spanIccid && data.iccid && data.iccid !== 'Sin dato') {
-                spanIccid.innerHTML = `<b style="color:#00e676;">${data.iccid}</b>`;
+            if (spanIccid && iccidNuevo) {
+                spanIccid.innerHTML = `<b style="color:#00e676;">${iccidNuevo}</b>`;
+            }
+
+            // Autoguardado en Sheets si faltaba o cambió Línea / ICCID
+            if (eq) {
+                const lineaActual = String(eq.linea || '').trim();
+                const iccidActual = String(eq.iccid || '').trim();
+                const cambioLinea = Boolean(lineaNueva && lineaNueva !== lineaActual);
+                const cambioIccid = Boolean(iccidNuevo && iccidNuevo !== iccidActual);
+
+                if (cambioLinea || cambioIccid) {
+                    if (cambioLinea) eq.linea = lineaNueva;
+                    if (cambioIccid) eq.iccid = iccidNuevo;
+
+                    const updatesAuto = {
+                        unidad: eq.unidad,
+                        linea: eq.linea,
+                        iccid: eq.iccid,
+                        imei: eq.imei,
+                        marca: eq.marca,
+                        modelo: eq.modelo,
+                        cliente: eq.cliente,
+                        tipoServicio: eq.tipoServicio,
+                        estadoServicio: eq.estadoServicio,
+                        marcaModeloUnidad: eq.marcaModeloUnidad,
+                        anio: eq.anio,
+                        numSerie: eq.numSerie
+                    };
+
+                    fetch(this.urls.edicionGeneral, {
+                        method: 'POST',
+                        body: JSON.stringify({ id: eq.id, updates: updatesAuto })
+                    })
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res && res.success) {
+                            console.log(`✅ Línea/ICCID guardados automáticamente para ID ${eq.id}`);
+                        } else {
+                            console.warn("⚠️ Jasper actualizó en pantalla pero no se pudo guardar en Sheets:", res);
+                        }
+                    })
+                    .catch(err => console.error("❌ Error al autoguardar datos de Jasper:", err));
+                }
             }
 
             const colorEstadoSim = data.estado === 'ACTIVATED' ? '#00e676' : '#f44336';
