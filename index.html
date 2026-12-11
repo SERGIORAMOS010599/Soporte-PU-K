@@ -209,12 +209,12 @@
         <div id="vista-diagnostico" class="vista-oculta" style="flex-grow: 1; overflow-y: auto;">
         </div>
         
-       <!-- PESTAÑA 5: INVENTARIO SATELITAL -->
+      <!-- PESTAÑA 5: INVENTARIO SATELITAL -->
         <div id="vista-satelitales" class="vista-oculta" style="display: flex; flex-direction: column; height: 100%; padding: 15px 25px;">
             <div class="satelitales-header">
                 <h1 class="satelitales-titulo">Inventario Satelital</h1>
                 <div class="satelitales-controles">
-                    <span id="contador-seleccion-sat" class="oculto" style="background: rgba(255, 183, 77, 0.15); color: #ffb74d; border: 1px solid #ffb74d; padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold;">
+                    <span id="contador-seleccion-sat" class="oculto" style="background: rgba(255, 183, 77, 0.15); color: #ffb74d; border: 1px solid #ffb74d; padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; white-space: nowrap;">
                         0 seleccionados
                     </span>
                     <button id="btn-filtros-sat" class="btn-satelitales-secundario" onclick="appSatelitales.abrirFiltrosAvanzados()">
@@ -242,30 +242,30 @@
                         📦 Enviar a Stock
                     </button>
                 </div>
-        
-        <div class="satelitales-table-wrapper">
-            <table class="satelitales-table" id="tabla-satelitales-id">
-                <thead>
-                    <tr>
-                        <th class="col-check-sat oculto" style="width: 40px; text-align: center;">
-                            <input type="checkbox" id="check-all-sat" class="stock-checkbox" onclick="appSatelitales.toggleTodos(this)">
-                        </th>
-                        <!-- TÍTULOS CON FUNCIÓN DE ORDENAR -->
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('esn', this)">ESN (IMEI)</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('codigoAuth', this)">CÓDIGO AUTENTICACIÓN</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('modelo', this)">MODELO</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('cliente', this)">CLIENTE</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaAct', this)">FECHA ACTIVACIÓN</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaVen', this)">VENCIMIENTO (ALTA)</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaBaja', this)">FECHA BAJA</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('meses', this)">MESES ACTIVO</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('renovaciones', this)">RENOVACIONES</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('estado', this)">ESTADO</th>
-                        <th class="sortable" onclick="appSatelitales.ordenarTabla('firmware', this)">TIPO PROG. / FIRMWARE</th>
-                        <th style="text-align: center;">ACCIONES</th>
-                    </tr>
-                </thead>
-                <tbody id="tbody-satelitales">
+            </div> <!-- ESTE CIERRE FALTABA -->
+
+            <div class="satelitales-table-wrapper">
+                <table class="satelitales-table" id="tabla-satelitales-id">
+                    <thead>
+                        <tr>
+                            <th class="col-check-sat oculto" style="width: 40px; text-align: center;">
+                                <input type="checkbox" id="check-all-sat" class="stock-checkbox" onclick="appSatelitales.toggleTodos(this)">
+                            </th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('esn', this)">ESN (IMEI)</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('codigoAuth', this)">CÓDIGO AUTENTICACIÓN</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('modelo', this)">MODELO</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('cliente', this)">CLIENTE</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaAct', this)">FECHA ACTIVACIÓN</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaVen', this)">VENCIMIENTO (ALTA)</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('fechaBaja', this)">FECHA BAJA</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('meses', this)">MESES ACTIVO</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('renovaciones', this)">RENOVACIONES</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('estado', this)">ESTADO</th>
+                            <th class="sortable" onclick="appSatelitales.ordenarTabla('firmware', this)">TIPO PROG. / FIRMWARE</th>
+                            <th style="text-align: center;">ACCIONES</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-satelitales">
                         <!-- Inyección por JS -->
                     </tbody>
                 </table>
