@@ -396,6 +396,15 @@ class SoporteTecnico {
 
             if (resultado.success) {
                 Object.assign(this.equipoSeleccionado, updates);
+                if (window.appLogin && this.equipoSeleccionado) {
+                    const eq = this.equipoSeleccionado;
+                    window.appLogin.registrarEventoAuditoria(
+                        'Soporte',
+                        'EDITAR_EQUIPO_SOPORTE',
+                        `ID: ${eq.id}`,
+                        `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Línea: ${eq.linea || ''} | ICCID: ${eq.iccid || ''})`
+                    );
+                }
                 this.abrirDetalles(this.equipoSeleccionado);
                 this.renderizar();
             } else {
@@ -759,15 +768,14 @@ class SoporteTecnico {
                     .then(r => r.json())
                     .then(res => {
                         if (res && res.success) {
-                            if (window.appLogin && this.equipoSeleccionado) {
-                            const eq = this.equipoSeleccionado;
+                            if (window.appLogin && eq) {
                                 window.appLogin.registrarEventoAuditoria(
-                                'Soporte',
-                                'EDITAR_EQUIPO_SOPORTE',
-                                `ID: ${eq.id}`,
-                                `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Línea: ${eq.linea || ''} | ICCID: ${eq.iccid || ''})`
-                            );
-                        }
+                                    'Jasper',
+                                    'AUTOGUARDAR_JASPER',
+                                    `ID: ${eq.id}`,
+                                    `Autoguardó desde Jasper: Línea ${eq.linea || 'N/A'} | ICCID ${eq.iccid || 'N/A'}`
+                                );
+                            }
                             console.log(`✅ Línea/ICCID guardados automáticamente para ID ${eq.id}`);
                         } else {
                             console.warn("⚠️ Jasper actualizó en pantalla pero no se pudo guardar en Sheets:", res);
