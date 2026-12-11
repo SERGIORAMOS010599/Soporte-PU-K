@@ -88,126 +88,20 @@ class ChatFlotantePUK {
     }
 
     async enviarMensajeChat() {
-        if (window.appLogin && mensaje) {
-            window.appLogin.registrarEventoAuditoria(
-                'Chat PU-K',
-                'MENSAJE_CHAT_PUK',
-                'Chat Flotante',
-                String(mensaje).trim().slice(0, 200)
-            );
-        }
         const input = document.getElementById('puk-input-chat');
         if (!input) return;
 
         const mensajeUsuario = input.value.trim();
         if (!mensajeUsuario) return;
 
-        const adjuntosAEnviar = [...this.adjuntosPUK];
-        this.limpiarAdjuntosPUK();
-
-        let burbujaUsuario = mensajeUsuario;
-        if (adjuntosAEnviar.length > 0) {
-            const nombres = adjuntosAEnviar.map(a => a.nombre).join(', ');
-            burbujaUsuario += `<div style="font-size: 0.75rem; color: #ffb74d; margin-top: 4px;">📎 ${nombres}</div>`;
+        if (window.appLogin) {
+            window.appLogin.registrarEventoAuditoria(
+                'Chat PU-K',
+                'MENSAJE_CHAT_PUK',
+                'Chat Flotante',
+                mensajeUsuario.slice(0, 200)
+            );
         }
-        this.agregarBurbujaChat(burbujaUsuario, 'puk-usuario');
-        input.value = '';
-
-        const textoEspera = adjuntosAEnviar.length > 0
-            ? 'Procesando solicitud y preparando correo... 🐕'
-            : 'Olfateando el manual y revisando el equipo... 🐕';
-        const idPensando = this.agregarBurbujaChat(textoEspera, 'puk-ia');
-
-        const msgLower = mensajeUsuario.toLowerCase();
-        const esCorreoProveedor = msgLower.includes('telcel') || msgLower.includes('syscom');
-        let contextoOculto = "";
-
-        if (!esCorreoProveedor && window.equipoEnPantallaMapon) {
-            const eq = window.equipoEnPantallaMapon;
-            const marca = eq['Device model'] || 'Desconocido';
-            const estado = eq['Online status'] || 'Desconocido';
-            const ultimoReporte = eq['Last data received'] || 'Desconocido';
-            const imei = eq['IMEI'] || 'Desconocido';
-
-            contextoOculto = `
-                NOTA INTERNA PARA LA IA: El técnico está viendo actualmente un equipo en el dashboard de Mapon. 
-                Aquí están los datos técnicos de ese equipo:
-                - Marca/Modelo: ${marca}
-                - Estado actual en Mapon: ${estado}
-                - Último reporte: ${ultimoReporte}
-                - IMEI: ${imei}
-                
-                Guía rápida de estados de Mapon para tu análisis:
-                - NODATA (NOGPS): El equipo tiene energía pero no recibe señal de satélite (GPS). Sugiere revisar la ubicación del vehículo (si está bajo techo), la posición de la antena o problemas con el módulo GPS.
-                - NODATA (INSTALL): Es un equipo nuevo que aún no ha reportado por primera vez o la instalación quedó inconclusa.
-                - NODATA (NOPOWER): El equipo perdió la alimentación eléctrica principal (batería desconectada, fusible fundido o cables cortados).
-                - OK: Funcionando correctamente.
-                - OK (NOGPS): Reporta datos pero sin posición válida.
-                
-                Si la pregunta del técnico ("${mensajeUsuario}") es sobre fallas, usa estos datos y la guía de estados para darle un diagnóstico preciso, sugiriendo comandos o revisiones físicas necesarias para ese modelo específico (${marca}). No menciones que leíste esta "Nota Interna", actúa como si lo supieras por contexto.
-            `;
-        }
-
-        const mensajeFinalParaIA = contextoOculto
-            ? contextoOculto + "\n\nPregunta del técnico: " + mensajeUsuario
-            : mensajeUsuario;
-
-        try {
-            const peticion = await fetch(this.urlAppsScript, {
-                method: 'POST',
-                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({
-                    mensaje: mensajeFinalParaIA,
-                    adjuntos: adjuntosAEnviar
-                })
-            });
-            const respuesta = await peticion.json();
-
-            const burbujaPensando = document.getElementById(idPensando);
-            if (burbujaPensando) burbujaPensando.remove();
-
-            if (respuesta.success) {
-                let textoHTML = respuesta.respuesta
-                    .replace(/\n/g, '<br>')
-                    .replace(/\*\*(.*?)\*\*/g, '<b style="color:#ffb74d;">$1</b>');
-
-                if (respuesta.requiereConfirmacion && respuesta.datosCorreo) {
-                    this.correoPendiente = {
-                        ...respuesta.datosCorreo,
-                        adjuntos: adjuntosAEnviar
-                    };
-
-                    const nombresAdjuntos = adjuntosAEnviar.length > 0
-                        ? adjuntosAEnviar.map(a => a.nombre).join(', ')
-                        : '<span style="color:#ff5252;">Ninguno (sin factura adjunta)</span>';
-
-                    const tarjetaConfirmacion = `
-                        ${textoHTML}
-                        <div style="margin-top: 10px; background: #161616; border: 1px solid #444; border-radius: 8px; padding: 10px; font-size: 0.8rem; color: #ddd;">
-                            <div style="margin-bottom: 4px;"><b style="color:#ffb74d;">Para:</b> ${respuesta.datosCorreo.destinatarios}</div>
-                            <div style="margin-bottom: 4px;"><b style="color:#ffb74d;">Asunto:</b> ${respuesta.datosCorreo.asunto}</div>
-                            <div style="margin-bottom: 8px;"><b style="color:#ffb74d;">Adjuntos:</b> 📎 ${nombresAdjuntos}</div>
-                            <div style="background: #1f1f1f; border-left: 3px solid #ffb74d; padding: 8px; border-radius: 4px; white-space: pre-wrap; font-size: 0.78rem; color: #ccc; max-height: 180px; overflow-y: auto;">${respuesta.datosCorreo.cuerpo}</div>
-                            <div class="puk-acciones-correo" style="display: flex; gap: 8px; margin-top: 10px;">
-                                <button onclick="appPukChat.confirmarEnvioCorreo(this)" style="flex: 1; background: #00c853; color: #fff; border: none; padding: 7px; border-radius: 6px; cursor: pointer; font-weight: bold;">✅ Confirmar y Enviar</button>
-                                <button onclick="appPukChat.cancelarEnvioCorreo(this)" style="flex: 1; background: #444; color: #fff; border: none; padding: 7px; border-radius: 6px; cursor: pointer; font-weight: bold;">❌ Cancelar</button>
-                            </div>
-                        </div>
-                    `;
-                    this.agregarBurbujaChat(tarjetaConfirmacion, 'puk-ia');
-                } else {
-                    this.agregarBurbujaChat(textoHTML, 'puk-ia');
-                }
-            } else {
-                this.agregarBurbujaChat("¡Grrr! Hubo un error al pensar: " + respuesta.error, 'puk-ia');
-            }
-        } catch (error) {
-            const burbujaPensando = document.getElementById(idPensando);
-            if (burbujaPensando) burbujaPensando.remove();
-            this.agregarBurbujaChat("¡Grrr! No pude conectarme con mi cerebro en la nube.", 'puk-ia');
-            console.error(error);
-        }
-    }
 
     async confirmarEnvioCorreo(btn) {
         if (!this.correoPendiente) return;
