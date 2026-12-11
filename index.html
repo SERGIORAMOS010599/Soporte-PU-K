@@ -20,10 +20,9 @@
     <link rel="stylesheet" href="stock.css">
     <link rel="stylesheet" href="soporte.css">
     <link rel="stylesheet" href="monitormapon.css">
-    <link rel="stylesheet" href="monitorzeek.css">
     <link rel="stylesheet" href="satelitales.css?v=4">
     <link rel="stylesheet" href="login.css">
-    <link rel="stylesheet" href="auditoria.css">
+    <link rel="stylesheet" href="auditoria.css?v=2">
     
     <script>
         window.onerror = function(msg, url, line) {
@@ -99,12 +98,10 @@
                     </button>
                     <button class="btn-accion" onclick="appSoporte.abrirDiagnostico()">
                         <div class="icono" style="background-color: #9c27b0;">🩺</div>DIAGNÓSTICO<br>EN VIVO
-                    </button><!-- Pega esto al final de los botones de Soporte, justo antes del div de cierre -->
+                    </button>
                     <button class="btn-accion" onclick="appSoporte.devolverAStock()">
                         <div class="icono" style="background-color: #fbc02d;">📦</div>DEVOLVER<br>A STOCK
                     </button>
-                    <!-- PESTAÑA 6: AUDITORÍA (SOLO SUPER_ADMIN) -->
-                    <div id="vista-auditoria" class="vista-oculta" style="height: 100%; overflow-y: auto;"></div>
                 </div>
                 
                 <table class="tabla-info">
@@ -209,7 +206,7 @@
         <div id="vista-diagnostico" class="vista-oculta" style="flex-grow: 1; overflow-y: auto;">
         </div>
         
-      <!-- PESTAÑA 5: INVENTARIO SATELITAL -->
+        <!-- PESTAÑA 5: INVENTARIO SATELITAL -->
         <div id="vista-satelitales" class="vista-oculta" style="display: flex; flex-direction: column; height: 100%; padding: 15px 25px;">
             <div class="satelitales-header">
                 <h1 class="satelitales-titulo">Inventario Satelital</h1>
@@ -242,7 +239,7 @@
                         📦 Enviar a Stock
                     </button>
                 </div>
-            </div> <!-- ESTE CIERRE FALTABA -->
+            </div>
 
             <div class="satelitales-table-wrapper">
                 <table class="satelitales-table" id="tabla-satelitales-id">
@@ -272,11 +269,14 @@
             </div>
         </div>
 
+        <!-- PESTAÑA 6: AUDITORÍA (SOLO SUPER_ADMIN) -->
+        <div id="vista-auditoria" class="vista-oculta" style="width: 100%; height: 100%; flex-grow: 1; overflow-y: auto;"></div>
+
     </div> 
 
     <div id="puk-boton-flotante" onclick="appPukChat.toggleChatPUK()" style="padding: 0; overflow: hidden;">
-    <img src="img/puka-chat.png" alt="Chat PU-K" style="width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; pointer-events: none;">
-</div>
+        <img src="img/puka-chat.png" alt="Chat PU-K" style="width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 50%; pointer-events: none;">
+    </div>
     <div id="puk-panel-chat" class="puk-oculto">
         <div class="puk-header">
             <span style="display: inline-flex; align-items: center; gap: 8px;">
@@ -288,7 +288,7 @@
         <div id="puk-mensajes">
             <div class="puk-mensaje puk-ia">¡Guau! Hola, soy PU-K. ¿En qué te ayudo con los equipos de telemetría hoy?</div>
         </div>
-       <div id="puk-adjuntos-preview" style="display: none; padding: 6px 12px; background: #1a1a1a; border-top: 1px solid #333; font-size: 0.78rem; color: #ffb74d; justify-content: space-between; align-items: center;">
+        <div id="puk-adjuntos-preview" style="display: none; padding: 6px 12px; background: #1a1a1a; border-top: 1px solid #333; font-size: 0.78rem; color: #ffb74d; justify-content: space-between; align-items: center;">
             <span id="puk-adjuntos-texto" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"></span>
             <span onclick="appPukChat.limpiarAdjuntosPUK()" style="cursor: pointer; color: #ff5252; font-weight: bold; margin-left: 10px;" title="Quitar archivos">✖</span>
         </div>
@@ -301,14 +301,14 @@
     </div>
 
     <!-- Carga de Scripts -->
-    <script src="stock.js"></script>
-    <script src="soporte.js"></script>
-    <script src="monitormapon.js"></script>
-    <script src="diagnostico.js"></script> 
-    <script src="satelitales.js"></script>
-    <script src="auditoria.js"></script>
-    <script src="login.js"></script>
-    <script src="puk-chat.js"></script>
+    <script src="stock.js?v=2"></script>
+    <script src="soporte.js?v=2"></script>
+    <script src="monitormapon.js?v=2"></script>
+    <script src="diagnostico.js?v=2"></script> 
+    <script src="satelitales.js?v=2"></script>
+    <script src="auditoria.js?v=2"></script>
+    <script src="login.js?v=2"></script>
+    <script src="puk-chat.js?v=2"></script>
     
     <script>
         window.descargarExcelMapon = function() {
