@@ -214,24 +214,34 @@
             <div class="satelitales-header">
                 <h1 class="satelitales-titulo">Inventario Satelital</h1>
                 <div class="satelitales-controles">
-                <!-- NUEVO BOTÓN DE FILTROS -->
-                <button class="btn-satelitales-secundario" onclick="appSatelitales.abrirFiltrosAvanzados()">
-                    🔎 Filtros Avanzados
-                </button>
-                <button id="btn-agregar-satelital" class="btn-satelitales-primario" onclick="appSatelitales.abrirAgregar()">
-                    ➕ Agregar Equipo
-                </button>
-                <button id="btn-activar-sat-seleccion" class="btn-satelitales-primario" onclick="appSatelitales.toggleModoSeleccion()">
-                    ☑️ Selección de Equipos
-                </button>
-                <button id="btn-cancelar-sat-seleccion" class="btn-satelitales-secundario oculto" onclick="appSatelitales.toggleModoSeleccion()">
-                    ✖ Cancelar
-                </button>
-                <button id="btn-enviar-sat-stock" class="btn-satelitales-exito oculto" onclick="appSatelitales.enviarSeleccionadosAStock()">
-                    📦 Enviar a Stock
-                </button>
-            </div>
-        </div>
+                    <span id="contador-seleccion-sat" class="oculto" style="background: rgba(255, 183, 77, 0.15); color: #ffb74d; border: 1px solid #ffb74d; padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold;">
+                        0 seleccionados
+                    </span>
+                    <button id="btn-filtros-sat" class="btn-satelitales-secundario" onclick="appSatelitales.abrirFiltrosAvanzados()">
+                        🔎 Filtros Avanzados
+                    </button>
+                    <button id="btn-agregar-satelital" class="btn-satelitales-primario" onclick="appSatelitales.abrirAgregar()">
+                        ➕ Agregar Equipo
+                    </button>
+                    <button id="btn-editar-tabla-sat" class="btn-satelitales-primario" onclick="appSatelitales.toggleModoEdicionTabla()" style="background: #ffb74d; color: #111; border-color: #ffb74d;">
+                        ✏️ Editar Tabla
+                    </button>
+                    <button id="btn-cancelar-tabla-sat" class="btn-satelitales-secundario oculto" onclick="appSatelitales.toggleModoEdicionTabla()">
+                        ✖ Cancelar Edición
+                    </button>
+                    <button id="btn-guardar-tabla-sat" class="btn-satelitales-exito oculto" onclick="appSatelitales.guardarEdicionTabla()">
+                        💾 Guardar Cambios (0)
+                    </button>
+                    <button id="btn-activar-sat-seleccion" class="btn-satelitales-primario" onclick="appSatelitales.toggleModoSeleccion()">
+                        ☑️ Selección de Equipos
+                    </button>
+                    <button id="btn-cancelar-sat-seleccion" class="btn-satelitales-secundario oculto" onclick="appSatelitales.toggleModoSeleccion()">
+                        ✖ Cancelar
+                    </button>
+                    <button id="btn-enviar-sat-stock" class="btn-satelitales-exito oculto" onclick="appSatelitales.enviarSeleccionadosAStock()">
+                        📦 Enviar a Stock
+                    </button>
+                </div>
         
         <div class="satelitales-table-wrapper">
             <table class="satelitales-table" id="tabla-satelitales-id">
