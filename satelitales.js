@@ -9,6 +9,8 @@ class InventarioSatelital {
         this.urlAppsScript = 'https://script.google.com/macros/s/AKfycbxua3f3WK8cOQVV8NGFHaRJ4D7omCK7CptzXtDprnTpooGY-fZxw7m5XoHQgQOAMa2V/exec';
 
         this.modoSeleccion = false;
+        this.modoEdicionTabla = false;
+        this.cambiosTabla = {};
         this.sortCol = '';
         this.sortAsc = true;
         this.textoBusqueda = '';
@@ -19,17 +21,52 @@ class InventarioSatelital {
             fechaFin: ''
         };
 
+        this.modelosCatalogo = [
+            'SMARTONE C',
+            'SMARTONE SOLAR',
+            'SPOT TRACE',
+            'SPOT GEN4',
+            'SPOT X',
+            'EDGE',
+            'OTRO'
+        ];
+
         this.cargarDatos();
     }
 
-    // --- LÓGICA DE SELECCIÓN ---
+    // --- UTILIDADES DE FECHA ---
+    toISODate(fechaStr) {
+        if (!fechaStr) return '';
+        const str = String(fechaStr).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+        const partes = str.split('/');
+        if (partes.length === 3) {
+            return `${partes[2]}-${partes[1].padStart(2, '0')}-${partes[0].padStart(2, '0')}`;
+        }
+        return '';
+    }
+
+    formatFechaISOaDMY(fechaISO) {
+        if (!fechaISO) return '';
+        const [year, month, day] = String(fechaISO).split('-');
+        if (!year || !month || !day) return '';
+        return `${day}/${month}/${year}`;
+    }
+
+    // --- LÓGICA DE SELECCIÓN + CONTADOR ---
     toggleModoSeleccion() {
+        if (this.modoEdicionTabla) {
+            this.toggleModoEdicionTabla();
+        }
+
         this.modoSeleccion = !this.modoSeleccion;
 
         const btnActivar = document.getElementById('btn-activar-sat-seleccion');
         const btnCancelar = document.getElementById('btn-cancelar-sat-seleccion');
         const btnEnviar = document.getElementById('btn-enviar-sat-stock');
         const btnAgregar = document.getElementById('btn-agregar-satelital');
+        const btnEditarTabla = document.getElementById('btn-editar-tabla-sat');
+        const badgeContador = document.getElementById('contador-seleccion-sat');
 
         const thCheck = document.querySelector('th.col-check-sat');
         const tdChecks = document.querySelectorAll('td.col-check-sat');
@@ -37,15 +74,20 @@ class InventarioSatelital {
         if (this.modoSeleccion) {
             if (btnActivar) btnActivar.classList.add('oculto');
             if (btnAgregar) btnAgregar.classList.add('oculto');
+            if (btnEditarTabla) btnEditarTabla.classList.add('oculto');
             if (btnCancelar) btnCancelar.classList.remove('oculto');
             if (btnEnviar) btnEnviar.classList.remove('oculto');
+            if (badgeContador) badgeContador.classList.remove('oculto');
             if (thCheck) thCheck.classList.remove('oculto');
             tdChecks.forEach(td => td.classList.remove('oculto'));
+            this.actualizarContadorSeleccion();
         } else {
             if (btnActivar) btnActivar.classList.remove('oculto');
             if (btnAgregar) btnAgregar.classList.remove('oculto');
+            if (btnEditarTabla) btnEditarTabla.classList.remove('oculto');
             if (btnCancelar) btnCancelar.classList.add('oculto');
             if (btnEnviar) btnEnviar.classList.add('oculto');
+            if (badgeContador) badgeContador.classList.add('oculto');
             if (thCheck) thCheck.classList.add('oculto');
             tdChecks.forEach(td => td.classList.add('oculto'));
 
@@ -58,6 +100,135 @@ class InventarioSatelital {
     toggleTodos(checkboxMaster) {
         const checkboxes = document.querySelectorAll('.check-item-sat');
         checkboxes.forEach(cb => cb.checked = checkboxMaster.checked);
+        this.actualizarContadorSeleccion();
+    }
+
+    actualizarContadorSeleccion() {
+        const checkboxes = document.querySelectorAll('.check-item-sat');
+        const seleccionados = document.querySelectorAll('.check-item-sat:checked').length;
+
+        const badge = document.getElementById('contador-seleccion-sat');
+        if (badge) {
+            badge.innerText = seleccionados === 1 ? '1 seleccionado' : `${seleccionados} seleccionados`;
+        }
+
+        const btnEnviar = document.getElementById('btn-enviar-sat-stock');
+        if (btnEnviar && !btnEnviar.disabled) {
+            btnEnviar.innerHTML = seleccionados > 0
+                ? `📦 Enviar a Stock (${seleccionados})`
+                : '📦 Enviar a Stock';
+        }
+
+        const checkAll = document.getElementById('check-all-sat');
+        if (checkAll && checkboxes.length > 0) {
+            checkAll.checked = seleccionados === checkboxes.length;
+        }
+    }
+
+    // --- MODO EDICIÓN DIRECTA DE TABLA ---
+    toggleModoEdicionTabla() {
+        if (this.modoSeleccion) {
+            this.toggleModoSeleccion();
+        }
+
+        this.modoEdicionTabla = !this.modoEdicionTabla;
+        this.cambiosTabla = {};
+
+        const btnEditar = document.getElementById('btn-editar-tabla-sat');
+        const btnCancelar = document.getElementById('btn-cancelar-tabla-sat');
+        const btnGuardar = document.getElementById('btn-guardar-tabla-sat');
+        const btnAgregar = document.getElementById('btn-agregar-satelital');
+        const btnSeleccion = document.getElementById('btn-activar-sat-seleccion');
+
+        if (this.modoEdicionTabla) {
+            if (btnEditar) btnEditar.classList.add('oculto');
+            if (btnAgregar) btnAgregar.classList.add('oculto');
+            if (btnSeleccion) btnSeleccion.classList.add('oculto');
+            if (btnCancelar) btnCancelar.classList.remove('oculto');
+            if (btnGuardar) {
+                btnGuardar.classList.remove('oculto');
+                btnGuardar.innerText = '💾 Guardar Cambios (0)';
+                btnGuardar.disabled = false;
+            }
+        } else {
+            if (btnEditar) btnEditar.classList.remove('oculto');
+            if (btnAgregar) btnAgregar.classList.remove('oculto');
+            if (btnSeleccion) btnSeleccion.classList.remove('oculto');
+            if (btnCancelar) btnCancelar.classList.add('oculto');
+            if (btnGuardar) btnGuardar.classList.add('oculto');
+        }
+
+        this.renderizarTabla(this.datosMostrados);
+    }
+
+    marcarCambioFila(esn, campo, valor, elemento) {
+        if (!this.cambiosTabla[esn]) {
+            this.cambiosTabla[esn] = { esnOriginal: esn };
+        }
+
+        if (campo === 'fechaAct' || campo === 'fechaVen' || campo === 'fechaBaja') {
+            this.cambiosTabla[esn][campo] = this.formatFechaISOaDMY(valor);
+        } else {
+            this.cambiosTabla[esn][campo] = valor;
+        }
+
+        const fila = elemento ? elemento.closest('tr') : null;
+        if (fila) {
+            fila.style.background = 'rgba(255, 183, 77, 0.10)';
+            fila.style.outline = '1px solid rgba(255, 183, 77, 0.45)';
+        }
+
+        const totalModificados = Object.keys(this.cambiosTabla).length;
+        const btnGuardar = document.getElementById('btn-guardar-tabla-sat');
+        if (btnGuardar) {
+            btnGuardar.innerText = `💾 Guardar Cambios (${totalModificados})`;
+        }
+    }
+
+    async guardarEdicionTabla() {
+        const listaCambios = Object.values(this.cambiosTabla);
+        if (listaCambios.length === 0) {
+            alert('ℹ️ No has modificado ninguna celda todavía.');
+            return;
+        }
+
+        if (!confirm(`💾 ¿Guardar cambios en ${listaCambios.length} equipo(s) satelital(es)?`)) return;
+
+        const btn = document.getElementById('btn-guardar-tabla-sat');
+        if (btn) {
+            btn.innerText = '⏳ Guardando...';
+            btn.disabled = true;
+        }
+
+        try {
+            const peticion = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'editar_satelitales_masivo',
+                    cambios: listaCambios
+                })
+            });
+            const respuesta = await peticion.json();
+
+            if (respuesta.success) {
+                alert(`✅ ${respuesta.mensaje}`);
+                this.toggleModoEdicionTabla();
+                this.cargarDatos();
+            } else {
+                alert('❌ Error: ' + respuesta.error);
+                if (btn) {
+                    btn.innerText = `💾 Guardar Cambios (${listaCambios.length})`;
+                    btn.disabled = false;
+                }
+            }
+        } catch (error) {
+            alert('❌ Falla de red al intentar guardar los cambios.');
+            if (btn) {
+                btn.innerText = `💾 Guardar Cambios (${listaCambios.length})`;
+                btn.disabled = false;
+            }
+        }
     }
 
     async cargarDatos() {
@@ -175,39 +346,102 @@ class InventarioSatelital {
 
         if (datos.length === 0) {
             this.tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding: 30px; color:#777; font-size:1.1rem;">No se encontraron equipos satelitales.</td></tr>`;
+            if (this.modoSeleccion) this.actualizarContadorSeleccion();
             return;
         }
 
         const displayCheck = this.modoSeleccion ? '' : 'oculto';
+        const inputStyle = 'width: 100%; min-width: 75px; padding: 5px 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 4px; font-size: 0.82rem; box-sizing: border-box;';
+        const dateStyle = inputStyle + ' color-scheme: dark; min-width: 122px;';
 
         datos.forEach(eq => {
-            let estadoMayus = String(eq.estado).toUpperCase();
-            let claseBadge = 'badge-revision';
-            if (estadoMayus.includes('ACTIVO') || estadoMayus.includes('NUEVO')) claseBadge = 'badge-disponible';
-            if (estadoMayus.includes('SUSPENDIDO') || estadoMayus.includes('BAJA')) claseBadge = 'badge-asignado';
-
             const fila = document.createElement('tr');
-            fila.innerHTML = `
-                <td class="col-check-sat ${displayCheck}" style="text-align: center;">
-                    <input type="checkbox" class="stock-checkbox check-item-sat" value="${eq.esn}">
-                </td>
-                <td style="font-family: monospace; color: #ffb74d; font-weight: bold; font-size: 1rem;">${eq.esn}</td>
-                <td style="font-family: monospace; color: #fff;">${eq.codigoAuth}</td>
-                <td>${eq.modelo}</td>
-                <td style="font-weight: bold;">${eq.cliente}</td>
-                <td>${eq.fechaAct}</td>
-                <td style="color: #ffb74d;">${eq.fechaVen}</td>
-                <td>${eq.fechaBaja}</td>
-                <td style="text-align: center;">${eq.meses}</td>
-                <td style="text-align: center;">${eq.renovaciones}</td>
-                <td><span class="satelitales-badge ${claseBadge}">${eq.estado}</span></td>
-                <td>${eq.firmware}</td>
-                <td style="text-align: center;">
-                    <button class="btn-stock-accion" onclick="appSatelitales.abrirEdicion('${eq.esn}')">✏️ Editar</button>
-                </td>
-            `;
+
+            if (this.modoEdicionTabla) {
+                const pendiente = this.cambiosTabla[eq.esn] || {};
+                const authVal = pendiente.codigoAuth !== undefined ? pendiente.codigoAuth : eq.codigoAuth;
+                const modeloVal = pendiente.modelo !== undefined ? pendiente.modelo : eq.modelo;
+                const clienteVal = pendiente.cliente !== undefined ? pendiente.cliente : eq.cliente;
+                const fActISO = this.toISODate(pendiente.fechaAct !== undefined ? pendiente.fechaAct : eq.fechaAct);
+                const fVenISO = this.toISODate(pendiente.fechaVen !== undefined ? pendiente.fechaVen : eq.fechaVen);
+                const fBajaISO = this.toISODate(pendiente.fechaBaja !== undefined ? pendiente.fechaBaja : eq.fechaBaja);
+                const mesesVal = pendiente.meses !== undefined ? pendiente.meses : eq.meses;
+                const renovVal = pendiente.renovaciones !== undefined ? pendiente.renovaciones : eq.renovaciones;
+                const estadoVal = String(pendiente.estado !== undefined ? pendiente.estado : eq.estado).toUpperCase();
+                const firmVal = pendiente.firmware !== undefined ? pendiente.firmware : eq.firmware;
+
+                if (this.cambiosTabla[eq.esn]) {
+                    fila.style.background = 'rgba(255, 183, 77, 0.10)';
+                    fila.style.outline = '1px solid rgba(255, 183, 77, 0.45)';
+                }
+
+                const opcionesModelo = [...this.modelosCatalogo];
+                if (modeloVal && !opcionesModelo.includes(modeloVal)) {
+                    opcionesModelo.unshift(modeloVal);
+                }
+                const htmlModelos = opcionesModelo.map(m =>
+                    `<option value="${m}" ${m === modeloVal ? 'selected' : ''}>${m}</option>`
+                ).join('');
+
+                fila.innerHTML = `
+                    <td class="col-check-sat oculto"></td>
+                    <td style="font-family: monospace; color: #ffb74d; font-weight: bold; white-space: nowrap;">${eq.esn}</td>
+                    <td><input type="text" value="${authVal}" style="${inputStyle}" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'codigoAuth', this.value, this)"></td>
+                    <td>
+                        <select style="${inputStyle} min-width: 115px;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'modelo', this.value, this)">
+                            ${htmlModelos}
+                        </select>
+                    </td>
+                    <td><input type="text" value="${clienteVal}" style="${inputStyle} min-width: 140px;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'cliente', this.value, this)"></td>
+                    <td><input type="date" value="${fActISO}" style="${dateStyle}" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'fechaAct', this.value, this)"></td>
+                    <td><input type="date" value="${fVenISO}" style="${dateStyle} color: #ffb74d;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'fechaVen', this.value, this)"></td>
+                    <td><input type="date" value="${fBajaISO}" style="${dateStyle}" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'fechaBaja', this.value, this)"></td>
+                    <td><input type="text" value="${mesesVal}" style="${inputStyle} min-width: 50px; text-align: center;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'meses', this.value, this)"></td>
+                    <td><input type="text" value="${renovVal}" style="${inputStyle} min-width: 50px; text-align: center;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'renovaciones', this.value, this)"></td>
+                    <td>
+                        <select style="${inputStyle} min-width: 105px;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'estado', this.value, this)">
+                            <option value="NUEVO" ${estadoVal === 'NUEVO' ? 'selected' : ''}>NUEVO</option>
+                            <option value="ACTIVO" ${estadoVal === 'ACTIVO' ? 'selected' : ''}>ACTIVO</option>
+                            <option value="BAJA" ${estadoVal === 'BAJA' ? 'selected' : ''}>BAJA</option>
+                            <option value="SUSPENDIDO" ${estadoVal === 'SUSPENDIDO' ? 'selected' : ''}>SUSPENDIDO</option>
+                        </select>
+                    </td>
+                    <td><input type="text" value="${firmVal}" style="${inputStyle} min-width: 85px;" onchange="appSatelitales.marcarCambioFila('${eq.esn}', 'firmware', this.value, this)"></td>
+                    <td style="text-align: center; color: #ffb74d; font-size: 0.78rem;">Editando</td>
+                `;
+            } else {
+                let estadoMayus = String(eq.estado).toUpperCase();
+                let claseBadge = 'badge-revision';
+                if (estadoMayus.includes('ACTIVO') || estadoMayus.includes('NUEVO')) claseBadge = 'badge-disponible';
+                if (estadoMayus.includes('SUSPENDIDO') || estadoMayus.includes('BAJA')) claseBadge = 'badge-asignado';
+
+                fila.innerHTML = `
+                    <td class="col-check-sat ${displayCheck}" style="text-align: center;">
+                        <input type="checkbox" class="stock-checkbox check-item-sat" value="${eq.esn}" onchange="appSatelitales.actualizarContadorSeleccion()">
+                    </td>
+                    <td style="font-family: monospace; color: #ffb74d; font-weight: bold; font-size: 1rem;">${eq.esn}</td>
+                    <td style="font-family: monospace; color: #fff;">${eq.codigoAuth}</td>
+                    <td>${eq.modelo}</td>
+                    <td style="font-weight: bold;">${eq.cliente}</td>
+                    <td>${eq.fechaAct}</td>
+                    <td style="color: #ffb74d;">${eq.fechaVen}</td>
+                    <td>${eq.fechaBaja}</td>
+                    <td style="text-align: center;">${eq.meses}</td>
+                    <td style="text-align: center;">${eq.renovaciones}</td>
+                    <td><span class="satelitales-badge ${claseBadge}">${eq.estado}</span></td>
+                    <td>${eq.firmware}</td>
+                    <td style="text-align: center;">
+                        <button class="btn-stock-accion" onclick="appSatelitales.abrirEdicion('${eq.esn}')">✏️ Editar</button>
+                    </td>
+                `;
+            }
+
             this.tbody.appendChild(fila);
         });
+
+        if (this.modoSeleccion) {
+            this.actualizarContadorSeleccion();
+        }
     }
 
     filtrarTabla(texto) {
@@ -246,6 +480,7 @@ class InventarioSatelital {
             alert("❌ Falla de red al intentar conectar.");
         }
         btn.innerHTML = "📦 Enviar a Stock"; btn.disabled = false;
+        this.actualizarContadorSeleccion();
     }
 
     // --- MODALES ---
@@ -266,13 +501,7 @@ class InventarioSatelital {
                         
                         <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label>
                              <select id="add-sat-modelo" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
-                                <option value="SMARTONE C">SMARTONE C</option>
-                                <option value="SMARTONE SOLAR">SMARTONE SOLAR</option>
-                                <option value="SPOT TRACE">SPOT TRACE</option>
-                                <option value="SPOT X">SPOT X</option>
-                                <option value="SPOT GEN4">SPOT GEN4</option>
-                                <option value="EDGE">EDGE</option>
-                                <option value="OTRO">OTRO</option>
+                                ${this.modelosCatalogo.map(m => `<option value="${m}">${m}</option>`).join('')}
                              </select></div>
                         <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado:</label>
                              <select id="add-sat-estado" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
@@ -306,11 +535,6 @@ class InventarioSatelital {
 
         const fActVal = document.getElementById('add-sat-fAct').value;
         const fVenVal = document.getElementById('add-sat-fVen').value;
-        const formatFecha = (fechaISO) => {
-            if (!fechaISO) return '';
-            const [year, month, day] = fechaISO.split('-');
-            return `${day}/${month}/${year}`;
-        };
 
         const btn = document.getElementById('btn-agregar-satelital-modal');
         btn.innerText = "Agregando... ⏳"; btn.disabled = true;
@@ -325,8 +549,8 @@ class InventarioSatelital {
                     modelo: document.getElementById('add-sat-modelo').value,
                     cliente: document.getElementById('add-sat-cliente').value,
                     estado: document.getElementById('add-sat-estado').value,
-                    fechaAct: formatFecha(fActVal),
-                    fechaVen: formatFecha(fVenVal)
+                    fechaAct: this.formatFechaISOaDMY(fActVal),
+                    fechaVen: this.formatFechaISOaDMY(fVenVal)
                 })
             });
             const respuesta = await peticion.json();
@@ -350,18 +574,14 @@ class InventarioSatelital {
 
         if (document.getElementById('modal-satelital')) document.getElementById('modal-satelital').remove();
 
-        const toISODate = (fechaStr) => {
-            if (!fechaStr || fechaStr.includes('-')) return fechaStr;
-            const partes = fechaStr.split('/');
-            if (partes.length === 3) {
-                return `${partes[2]}-${partes[1].padStart(2, '0')}-${partes[0].padStart(2, '0')}`;
-            }
-            return '';
-        };
+        const fActISO = this.toISODate(equipo.fechaAct);
+        const fVenISO = this.toISODate(equipo.fechaVen);
+        const fBajaISO = this.toISODate(equipo.fechaBaja);
 
-        const fActISO = toISODate(equipo.fechaAct);
-        const fVenISO = toISODate(equipo.fechaVen);
-        const fBajaISO = toISODate(equipo.fechaBaja);
+        const opcionesModelo = [...this.modelosCatalogo];
+        if (equipo.modelo && !opcionesModelo.includes(equipo.modelo)) {
+            opcionesModelo.unshift(equipo.modelo);
+        }
 
         const modalHTML = `
             <div id="modal-satelital" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: flex; justify-content: center; align-items: center;">
@@ -377,13 +597,7 @@ class InventarioSatelital {
                         
                         <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label>
                              <select id="sat-modelo" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
-                                <option value="SMARTONE C" ${equipo.modelo === 'SMARTONE C' ? 'selected' : ''}>SMARTONE C</option>
-                                <option value="SMARTONE SOLAR" ${equipo.modelo === 'SMARTONE SOLAR' ? 'selected' : ''}>SMARTONE SOLAR</option>
-                                <option value="SPOT TRACE" ${equipo.modelo === 'SPOT TRACE' ? 'selected' : ''}>SPOT TRACE</option>
-                                <option value="SPOT GEN4" ${equipo.modelo === 'SPOT GEN4' ? 'selected' : ''}>SPOT GEN4</option>
-                                <option value="SPOT X" ${equipo.modelo === 'SPOT X' ? 'selected' : ''}>SPOT X</option>
-                                <option value="EDGE" ${equipo.modelo === 'EDGE' ? 'selected' : ''}>EDGE</option>
-                                <option value="OTRO" ${!['SMARTONE C', 'SMARTONE SOLAR', 'SPOT TRACE', 'SPOT GEN4', 'SPOT X', 'EDGE'].includes(equipo.modelo) ? 'selected' : ''}>OTRO</option>
+                                ${opcionesModelo.map(m => `<option value="${m}" ${m === equipo.modelo ? 'selected' : ''}>${m}</option>`).join('')}
                              </select></div>
                         <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado:</label>
                              <select id="sat-estado" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
@@ -426,12 +640,6 @@ class InventarioSatelital {
         const btn = document.getElementById('btn-guardar-sat-edit');
         btn.innerText = "Guardando... ⏳"; btn.disabled = true;
 
-        const formatFecha = (fechaISO) => {
-            if (!fechaISO) return '';
-            const [year, month, day] = fechaISO.split('-');
-            return `${day}/${month}/${year}`;
-        };
-
         try {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
@@ -443,9 +651,9 @@ class InventarioSatelital {
                     nuevoAuth: document.getElementById('sat-auth').value,
                     nuevoModelo: document.getElementById('sat-modelo').value,
                     nuevoCliente: document.getElementById('sat-cliente').value,
-                    nuevaFechaAct: formatFecha(document.getElementById('sat-fAct').value),
-                    nuevaFechaVen: formatFecha(document.getElementById('sat-fVen').value),
-                    nuevaFechaBaja: formatFecha(document.getElementById('sat-fBaja').value),
+                    nuevaFechaAct: this.formatFechaISOaDMY(document.getElementById('sat-fAct').value),
+                    nuevaFechaVen: this.formatFechaISOaDMY(document.getElementById('sat-fVen').value),
+                    nuevaFechaBaja: this.formatFechaISOaDMY(document.getElementById('sat-fBaja').value),
                     nuevosMeses: document.getElementById('sat-meses').value,
                     nuevasRenovaciones: document.getElementById('sat-renovaciones').value,
                     nuevoEstado: document.getElementById('sat-estado').value,
