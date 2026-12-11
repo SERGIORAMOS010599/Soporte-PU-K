@@ -103,73 +103,66 @@ class ChatFlotantePUK {
             );
         }
 
-    async confirmarEnvioCorreo(btn) {
-        if (!this.correoPendiente) return;
+        const adjuntosAEnviar = [...this.adjuntosPUK];
+        this.limpiarAdjuntosPUK();
 
-        const datosAEnviar = { ...this.correoPendiente };
-        this.correoPendiente = null;
-
-        const cajaBotones = btn.parentElement;
-        if (cajaBotones) {
-            cajaBotones.innerHTML = '<span style="color: #ffb74d; font-size: 0.8rem;">⏳ Enviando correo con adjuntos...</span>';
+        let burbujaUsuario = mensajeUsuario;
+        if (adjuntosAEnviar.length > 0) {
+            const nombres = adjuntosAEnviar.map(a => a.nombre).join(', ');
+            burbujaUsuario += `<div style="font-size: 0.75rem; color: #ffb74d; margin-top: 4px;">📎 ${nombres}</div>`;
         }
+        this.agregarBurbujaChat(burbujaUsuario, 'puk-usuario');
+        input.value = '';
+
+        const textoEspera = adjuntosAEnviar.length > 0
+            ? 'Procesando solicitud y preparando correo... 🐕'
+            : 'Olfateando el manual y revisando el equipo... 🐕';
+        const idPensando = this.agregarBurbujaChat(textoEspera, 'puk-ia');
+
+        const msgLower = mensajeUsuario.toLowerCase();
+        const esCorreoProveedor = msgLower.includes('telcel') || msgLower.includes('syscom');
+        let contextoOculto = "";
+
+        if (!esCorreoProveedor && window.equipoEnPantallaMapon) {
+            const eq = window.equipoEnPantallaMapon;
+            const marca = eq['Device model'] || 'Desconocido';
+            const estado = eq['Online status'] || 'Desconocido';
+            const ultimoReporte = eq['Last data received'] || 'Desconocido';
+            const imei = eq['IMEI'] || 'Desconocido';
+
+            contextoOculto = `
+                NOTA INTERNA PARA LA IA: El técnico está viendo actualmente un equipo en el dashboard de Mapon. 
+                Aquí están los datos técnicos de ese equipo:
+- Marca/Modelo: ${marca}
+- Estado actual en Mapon: ${estado}
+- Último reporte: ${ultimoReporte}
+- IMEI: ${imei}
+                
+                Guía rápida de estados de Mapon para tu análisis:
+- NODATA (NOGPS): El equipo tiene energía pero no recibe señal de satélite (GPS). Sugiere revisar la ubicación del vehículo (si está bajo techo), la posición de la antena o problemas con el módulo GPS.
+- NODATA (INSTALL): Es un equipo nuevo que aún no ha reportado por primera vez o la instalación quedó inconclusa.
+- NODATA (NOPOWER): El equipo perdió la alimentación eléctrica principal (batería desconectada, fusible fundido o cables cortados).
+- OK: Funcionando correctamente.
+- OK (NOGPS): Reporta datos pero sin posición válida.
+                
+                Si la pregunta del técnico ("${mensajeUsuario}") es sobre fallas, usa estos datos y la guía de estados para darle un diagnóstico preciso, sugiriendo comandos o revisiones físicas necesarias para ese modelo específico (${marca}). No menciones que leíste esta "Nota Interna", actúa como si lo supieras por contexto.
+            `;
+        }
+
+        const mensajeFinalParaIA = contextoOculto
+            ? contextoOculto + "\n\nPregunta del técnico: " + mensajeUsuario
+            : mensajeUsuario;
 
         try {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({
-                    accion: 'enviar_correo_confirmado',
-                    destinatarios: datosAEnviar.destinatarios,
-                    usuarioCorreo: window.appLogin?.obtenerUsuarioActual()?.correo || '',
-                    usuarioNombre: window.appLogin?.obtenerUsuarioActual()?.nombre || '',
-                    asunto: datosAEnviar.asunto,
-                    cuerpo: datosAEnviar.cuerpo,
-                    adjuntos: datosAEnviar.adjuntos
+                    mensaje: mensajeFinalParaIA,
+                    adjuntos: adjuntosAEnviar
                 })
             });
             const respuesta = await peticion.json();
 
-            if (respuesta.success) {
-                if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #00e676; font-weight: bold;">✅ Enviado</span>';
-                const textoHTML = respuesta.mensaje.replace(/\*\*(.*?)\*\*/g, '<b style="color:#ffb74d;">$1</b>');
-                this.agregarBurbujaChat(textoHTML, 'puk-ia');
-            } else {
-                if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #ff5252;">❌ Error al enviar</span>';
-                this.agregarBurbujaChat("¡Grrr! No se pudo enviar el correo: " + respuesta.error, 'puk-ia');
-            }
-        } catch (error) {
-            if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #ff5252;">❌ Error de red</span>';
-            this.agregarBurbujaChat("¡Grrr! Falló la conexión al intentar enviar el correo.", 'puk-ia');
-            console.error(error);
-        }
-    }
-
-    cancelarEnvioCorreo(btn) {
-        this.correoPendiente = null;
-        const cajaBotones = btn.parentElement;
-        if (cajaBotones) {
-            cajaBotones.innerHTML = '<span style="color: #999; font-style: italic;">❌ Envío cancelado</span>';
-        }
-        this.agregarBurbujaChat("Entendido, cancelé el envío. No se mandó ningún correo. 🐾", 'puk-ia');
-    }
-
-    agregarBurbujaChat(texto, clase) {
-        const contenedor = document.getElementById('puk-mensajes');
-        const div = document.createElement('div');
-        div.className = `puk-mensaje ${clase}`;
-        div.innerHTML = texto;
-
-        const idUnico = 'msg-' + Date.now();
-        div.id = idUnico;
-
-        contenedor.appendChild(div);
-        contenedor.scrollTop = contenedor.scrollHeight;
-
-        return idUnico;
-    }
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    window.appPukChat = new ChatFlotantePUK();
-});
+            const burbujaPensando = document.getElementById(idPensando);
+            if (burbujaPensando) burbujaPens
