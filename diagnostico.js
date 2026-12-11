@@ -475,7 +475,14 @@ class DiagnosticoEnVivo {
                 ${textoCliente}
             </div>
         `;
-
+        if (window.appLogin) {
+            window.appLogin.registrarEventoAuditoria(
+                'Diagnóstico',
+                'VER_DIAGNOSTICO_CLIENTE',
+                `ID: ${unidad._idSerie}`,
+                `Consultó diagnóstico cliente de ${unidad._economico} (${unidad._compania} | Estado: ${unidad._estado})`
+            );
+        }
         modal.style.display = 'flex';
     }
 
@@ -586,6 +593,14 @@ class DiagnosticoEnVivo {
             };
 
             caja.innerHTML = this.formatearRespuestaIAHTML(textoGemini, unidad._idSerie, fechaGuardado);
+            if (window.appLogin && !esAutomaticoEnCola) {
+                window.appLogin.registrarEventoAuditoria(
+                    'Diagnóstico',
+                    'ACTUALIZAR_DIAGNOSTICO_IA',
+                    `ID: ${unidad._idSerie}`,
+                    `Ejecutó análisis IA en ${unidad._economico} (${unidad._compania} | Estado: ${unidad._estado})`
+                );
+            }
             this.actualizarContadorAnalizados();
 
             if (btn) {
