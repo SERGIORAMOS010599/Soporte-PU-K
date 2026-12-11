@@ -47,8 +47,13 @@ class SoporteTecnico {
         if (vistaDestino === 'soporte') {
             this.renderizar();
         }
-        if (vistaDestino === 'auditoria' && window.appAuditoria) {
-            window.appAuditoria.cargarEventos();
+         if (vistaDestino === 'auditoria') {
+            if (!window.appAuditoria && typeof SistemaAuditoriaPUK !== 'undefined') {
+             window.appAuditoria = new SistemaAuditoriaPUK('vista-auditoria');
+            }
+            if (window.appAuditoria) {
+                window.appAuditoria.cargarEventos();
+            }
         }
         const btnMasivo = document.getElementById('btn-reinicio-masivo-flotante');
         if (btnMasivo) {
