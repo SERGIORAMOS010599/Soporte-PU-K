@@ -88,6 +88,14 @@ class ChatFlotantePUK {
     }
 
     async enviarMensajeChat() {
+        if (window.appLogin && mensaje) {
+            window.appLogin.registrarEventoAuditoria(
+                'Chat PU-K',
+                'MENSAJE_CHAT_PUK',
+                'Chat Flotante',
+                String(mensaje).trim().slice(0, 200)
+            );
+        }
         const input = document.getElementById('puk-input-chat');
         if (!input) return;
 
