@@ -759,6 +759,15 @@ class SoporteTecnico {
                     .then(r => r.json())
                     .then(res => {
                         if (res && res.success) {
+                            if (window.appLogin && this.equipoSeleccionado) {
+                            const eq = this.equipoSeleccionado;
+                                window.appLogin.registrarEventoAuditoria(
+                                'Soporte',
+                                'EDITAR_EQUIPO_SOPORTE',
+                                `ID: ${eq.id}`,
+                                `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Línea: ${eq.linea || ''} | ICCID: ${eq.iccid || ''})`
+                            );
+                        }
                             console.log(`✅ Línea/ICCID guardados automáticamente para ID ${eq.id}`);
                         } else {
                             console.warn("⚠️ Jasper actualizó en pantalla pero no se pudo guardar en Sheets:", res);
