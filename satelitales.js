@@ -380,7 +380,10 @@ class InventarioSatelital {
                                 <option value="SMARTONE C" ${equipo.modelo === 'SMARTONE C' ? 'selected' : ''}>SMARTONE C</option>
                                 <option value="SMARTONE SOLAR" ${equipo.modelo === 'SMARTONE SOLAR' ? 'selected' : ''}>SMARTONE SOLAR</option>
                                 <option value="SPOT TRACE" ${equipo.modelo === 'SPOT TRACE' ? 'selected' : ''}>SPOT TRACE</option>
-                                <option value="OTRO" ${!['SMARTONE C', 'SMARTONE SOLAR', 'SPOT TRACE'].includes(equipo.modelo) ? 'selected' : ''}>OTRO</option>
+                                <option value="SPOT GEN4" ${equipo.modelo === 'SPOT GEN4' ? 'selected' : ''}>SPOT GEN4</option>
+                                <option value="SPOT X" ${equipo.modelo === 'SPOT X' ? 'selected' : ''}>SPOT X</option>
+                                <option value="EDGE" ${equipo.modelo === 'EDGE' ? 'selected' : ''}>EDGE</option>
+                                <option value="OTRO" ${!['SMARTONE C', 'SMARTONE SOLAR', 'SPOT TRACE', 'SPOT GEN4', 'SPOT X', 'EDGE'].includes(equipo.modelo) ? 'selected' : ''}>OTRO</option>
                              </select></div>
                         <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado:</label>
                              <select id="sat-estado" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
