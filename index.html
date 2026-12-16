@@ -148,7 +148,21 @@
         <!-- PESTAÑA 3: INVENTARIO STOCK -->
         <div id="vista-stock" class="vista-oculta">
             <div class="stock-header">
-                <h1 class="stock-titulo">Inventario General</h1>
+               <div class="stock-header">
+                <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                    <h1 class="stock-titulo" style="margin: 0;">Inventario General</h1>
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button class="btn-stock-secundario" onclick="appStockExtras.abrir('resumen')" style="border-color: #ffb74d; color: #ffb74d;">
+                            📊 Resumen
+                        </button>
+                        <button class="btn-stock-secundario" onclick="appStockExtras.abrir('accesorios')" style="border-color: #42a5f5; color: #90caf9;">
+                            🧰 Accesorios y Materiales
+                        </button>
+                        <button class="btn-stock-secundario" onclick="appStockExtras.abrir('sensores')" style="border-color: #00c853; color: #00e676;">
+                            📡 SensoresFyT
+                        </button>
+                    </div>
+                </div>
                 <div class="stock-controles">
                     <!-- NUEVO BOTÓN DE FILTROS PARA STOCK -->
                     <button class="btn-stock-secundario" onclick="appStock.abrirFiltrosAvanzados()">
@@ -302,6 +316,7 @@
 
     <!-- Carga de Scripts -->
     <script src="stock.js?v=2"></script>
+    <script src="stock-extras.js?v=1"></script>
     <script src="soporte.js?v=2"></script>
     <script src="monitormapon.js?v=2"></script>
     <script src="diagnostico.js?v=2"></script> 
