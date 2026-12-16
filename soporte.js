@@ -4,18 +4,17 @@ class SoporteTecnico {
         this.sheetId = '1JpRyU-cFuGpmZpfuTil7FicbyFUrX3GS_nMUZLSUKKM';
 
         // URLs de microservicios en Google Apps Script (sin cambios)
-        this.urls = {
+      this.urls = {
             principal: 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec',
             jasperConsulta: 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec',
             edicionGeneral: 'https://script.google.com/macros/s/AKfycbzgwP6L_DDx5XXidThkm__ECIEX8uba7tbqTlh-JOWACArOkaoRPDIf80qaVsf7gwGz/exec'
         };
 
-        ;
+        this.equipos = [];
         this.equipoSeleccionado = null;
         this.Actual = localStorage.getItem('Global') || '';
         this.crearBotonReinicioMasivo();
         this.iniciar();
-    }
 
     // =========================================================================
     // 1. NAVEGACIÓN, CARGA DE INVENTARIO Y BÚSQUEDA GLOBAL
@@ -170,7 +169,8 @@ class SoporteTecnico {
                 break;
             }
         }
-
+        if (!Array.isArray(this.equipos)) this.equipos = [];
+        const equiposFiltrados = this.equipos.filter(eq => {
         const equiposFiltrados = this.equipos.filter(eq => {
             if (query === '') return true;
             return Object.values(eq).some(valor => String(valor).toLowerCase().includes(query));
