@@ -148,7 +148,6 @@
         <!-- PESTAÑA 3: INVENTARIO STOCK -->
         <div id="vista-stock" class="vista-oculta">
             <div class="stock-header">
-               <div class="stock-header">
                 <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
                     <h1 class="stock-titulo" style="margin: 0;">Inventario General</h1>
                     <div style="display: flex; gap: 8px; flex-wrap: wrap;">
@@ -163,8 +162,8 @@
                         </button>
                     </div>
                 </div>
+
                 <div class="stock-controles">
-                    <!-- NUEVO BOTÓN DE FILTROS PARA STOCK -->
                     <button class="btn-stock-secundario" onclick="appStock.abrirFiltrosAvanzados()">
                         🔎 Filtros Avanzados
                     </button>
@@ -182,9 +181,38 @@
                     </button>
                     <button id="btn-enviar-satelitales" class="btn-stock-primario oculto" onclick="appStock.enviarSeleccionadosASatelitales()" style="background: #1976d2; border-color: #1565c0;">
                         🛰️ Enviar a Satelitales
-                    </button>    
+                    </button>
                 </div>
             </div>
+
+            <div class="stock-table-wrapper">
+                <table class="stock-table" id="tabla-stock-id">
+                    <thead>
+                        <tr>
+                            <th class="col-check oculto" style="width: 40px; text-align: center;">
+                                <input type="checkbox" id="check-all-stock" class="stock-checkbox" onclick="appStock.toggleTodos(this)">
+                            </th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('fecha', this)">FECHA ENT.</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('marca', this)">MARCA</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('modelo', this)">MODELO</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('id', this)">ID</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('imei', this)">IMEI / SERIE</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('iccid', this)">ICCID (Línea)</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('compania', this)">COMPAÑÍA</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('estado', this)">ESTADO</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('ubicacion', this)">UBICACIÓN</th>
+                            <th class="sortable" onclick="appStock.ordenarTabla('tipoServicio', this)">TIPO SERV.</th>
+                            <th>COMENTARIO</th>
+                            <th>FOTO</th>
+                            <th style="text-align: center;">ACCIONES</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbody-stock">
+                        <!-- Inyección por JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
             
             <div class="stock-table-wrapper">
                 <table class="stock-table" id="tabla-stock-id">
