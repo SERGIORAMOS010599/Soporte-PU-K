@@ -10,7 +10,7 @@ class SoporteTecnico {
             edicionGeneral: 'https://script.google.com/macros/s/AKfycbzgwP6L_DDx5XXidThkm__ECIEX8uba7tbqTlh-JOWACArOkaoRPDIf80qaVsf7gwGz/exec'
         };
 
-        this.equipos = [];
+        ;
         this.equipoSeleccionado = null;
         this.Actual = localStorage.getItem('Global') || '';
         this.crearBotonReinicioMasivo();
@@ -68,9 +68,11 @@ class SoporteTecnico {
         const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Salidas')}`;
 
         try {
-            const respuestaInv = await fetch(urlInventario);
-            const textInv = await respuestaInv.text();
-            const jsonInv = JSON.parse(textInv.substring(47).slice(0, -2));
+           const colsHeaders = (jsonInv.table.cols || []).map(c => String(c.label || '').trim().toUpperCase());
+            const idxS1 = colsHeaders.indexOf('SENSOR 1') !== -1 ? colsHeaders.indexOf('SENSOR 1') : 16;
+            const idxS2 = colsHeaders.indexOf('SENSOR 2') !== -1 ? colsHeaders.indexOf('SENSOR 2') : 17;
+            const idxS3 = colsHeaders.indexOf('SENSOR 3') !== -1 ? colsHeaders.indexOf('SENSOR 3') : 18;
+            const idxS4 = colsHeaders.indexOf('SENSOR 4') !== -1 ? colsHeaders.indexOf('SENSOR 4') : 19;
 
             this.equipos = [];
             jsonInv.table.rows.forEach((row, index) => {
@@ -91,7 +93,11 @@ class SoporteTecnico {
                         marcaModeloUnidad: val(12) || 'pendiente de asignar',
                         anio: val(13) || 'pendiente de asignar',
                         numSerie: val(14) || 'pendiente de asignar',
-                        tipoServicio: val(15) || 'PENDIENTE DE ASIGNAR'
+                        tipoServicio: val(15) || 'PENDIENTE DE ASIGNAR',
+                        sensor1: val(idxS1) || '',
+                        sensor2: val(idxS2) || '',
+                        sensor3: val(idxS3) || '',
+                        sensor4: val(idxS4) || ''
                     };
                     if (equipo.id !== 'N/A' && String(equipo.id).trim() !== '') {
                         this.equipos.push(equipo);
@@ -255,6 +261,19 @@ class SoporteTecnico {
         document.getElementById('det-marcaModeloUnidad').innerText = eq.marcaModeloUnidadVisible || eq.marcaModeloUnidad;
         document.getElementById('det-anio').innerText = eq.anioVisible || eq.anio;
         document.getElementById('det-numSerie').innerText = eq.numSerieVisible || eq.numSerie;
+        const mostrarSensores = this.requiereSensores(eq.tipoServicio);
+        [1, 2, 3, 4].forEach(n => {
+            const fila = document.getElementById(`fila-det-sensor-${n}`);
+            const celda = document.getElementById(`det-sensor${n}`);
+            if (fila) fila.style.display = mostrarSensores ? '' : 'none';
+            if (celda) celda.innerText = eq[`sensor${n}`] || '---';
+        });
+
+        const estadoActualVis = String(eq.estadoServicioVisible || eq.estadoServicio || '').trim().toUpperCase();
+        const tieneSensores = Boolean(eq.sensor1 || eq.sensor2 || eq.sensor3 || eq.sensor4);
+        if (estadoActualVis === 'INSTALADO' && tieneSensores) {
+            this.sincronizarSensoresInstalado(eq);
+        }
 
         // Botones dinámicos de plataforma (SCUTI / FOTA / DMP)
         const modeloUpper = `${eq.marca || ''} ${eq.modelo || ''}`.toUpperCase();
@@ -344,15 +363,42 @@ class SoporteTecnico {
         document.getElementById('panel-detalles').classList.remove('abierto');
     }
 
-    activarEdicionGeneral() {
+    requiereSensores(tipoServicio) {
+        const norm = String(tipoServicio || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .trim();
+        return norm.includes('COMBUSTIBLE') || norm.includes('TEMPERATURA');
+    }
+
+    async sincronizarSensoresInstalado(eq) {
+        if (!eq || !eq.imei || eq.imei === 'N/A') return;
+        try {
+            await fetch(this.urls.principal, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'sincronizar_estado_sensores',
+                    imeiEquipo: eq.imei,
+                    cliente: eq.clienteVisible || eq.cliente,
+                    estadoServicio: 'INSTALADO'
+                })
+            });
+        } catch (e) {
+            console.warn('No se pudo sincronizar estado de sensores:', e);
+        }
+    }
+
+    async activarEdicionGeneral() {
         const eq = this.equipoSeleccionado;
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <input type="text" id="input-edit-unidad" value="${eq.unidad}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
             <button class="btn-guardar-edicion" onclick="appSoporte.guardarEdicionGeneral()">Guardar</button>
             <button class="btn-cancelar" onclick="appSoporte.abrirDetalles(appSoporte.equipoSeleccionado)" style="padding: 5px;">✖</button>
         `;
-        const crearInput = (idHTML, idInput, valor) => {
-            document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valor}" class="input-edicion-general">`;
+        const crearInput = (idHTML, idInput, valor, extraAttr = '') => {
+            document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valor}" class="input-edicion-general" ${extraAttr}>`;
         };
         crearInput('det-linea', 'input-edit-linea', eq.linea);
         crearInput('det-iccid', 'input-edit-iccid', eq.iccid);
@@ -360,11 +406,68 @@ class SoporteTecnico {
         crearInput('det-marca', 'input-edit-marca', eq.marca);
         crearInput('det-modelo', 'input-edit-modelo', eq.modelo);
         crearInput('det-cliente', 'input-edit-cliente', eq.cliente);
-        crearInput('det-tipo-servicio', 'input-edit-tipoServicio', eq.tipoServicio);
+        crearInput('det-tipo-servicio', 'input-edit-tipoServicio', eq.tipoServicio, `oninput="appSoporte.actualizarVisibilidadSensoresEdicion(this.value)"`);
         crearInput('det-servicio', 'input-edit-estadoServicio', eq.estadoServicio);
         crearInput('det-marcaModeloUnidad', 'input-edit-marcaModeloUnidad', eq.marcaModeloUnidad);
         crearInput('det-anio', 'input-edit-anio', eq.anio);
         crearInput('det-numSerie', 'input-edit-numSerie', eq.numSerie);
+
+        this.sensoresStockCache = null;
+        await this.actualizarVisibilidadSensoresEdicion(eq.tipoServicio);
+    }
+
+    async actualizarVisibilidadSensoresEdicion(tipoServicioVal) {
+        const mostrar = this.requiereSensores(tipoServicioVal);
+        [1, 2, 3, 4].forEach(n => {
+            const fila = document.getElementById(`fila-det-sensor-${n}`);
+            if (fila) fila.style.display = mostrar ? '' : 'none';
+        });
+
+        if (!mostrar) return;
+
+        // Mostrar estado de carga si todavía no se crean los selects
+        if (!this.sensoresStockCache) {
+            [1, 2, 3, 4].forEach(n => {
+                const celda = document.getElementById(`det-sensor${n}`);
+                if (celda) celda.innerHTML = `<select id="input-edit-sensor${n}" class="input-edicion-general"><option value="">⏳ Cargando sensores en stock...</option></select>`;
+            });
+
+            try {
+                const resp = await fetch(this.urls.principal, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        accion: 'obtener_sensores_stock',
+                        imeiEquipo: this.equipoSeleccionado?.imei || ''
+                    })
+                });
+                const data = await resp.json();
+                this.sensoresStockCache = (data.success && Array.isArray(data.sensores)) ? data.sensores : [];
+            } catch (e) {
+                this.sensoresStockCache = [];
+            }
+        }
+
+        const eq = this.equipoSeleccionado;
+        [1, 2, 3, 4].forEach(n => {
+            const celda = document.getElementById(`det-sensor${n}`);
+            if (!celda) return;
+            const valorActual = String(eq[`sensor${n}`] || '').trim();
+            const opciones = ['<option value="">-- Sin asignar --</option>'];
+
+            let existeActualEnLista = false;
+            this.sensoresStockCache.forEach(s => {
+                const sel = (valorActual && s.valor === valorActual) ? 'selected' : '';
+                if (sel) existeActualEnLista = true;
+                opciones.push(`<option value="${s.valor.replace(/"/g, '&quot;')}" ${sel}>${s.etiqueta}</option>`);
+            });
+
+            if (valorActual && !existeActualEnLista) {
+                opciones.push(`<option value="${valorActual.replace(/"/g, '&quot;')}" selected>${valorActual} (Asignado actual)</option>`);
+            }
+
+            celda.innerHTML = `<select id="input-edit-sensor${n}" class="input-edicion-general" style="background:#111; color:#fff;">${opciones.join('')}</select>`;
+        });
     }
 
     async guardarEdicionGeneral() {
@@ -387,6 +490,23 @@ class SoporteTecnico {
             numSerie: document.getElementById('input-edit-numSerie').value
         };
 
+        const usaSensores = this.requiereSensores(updates.tipoServicio);
+        const sensoresNuevos = usaSensores
+            ? [1, 2, 3, 4].map(n => {
+                const el = document.getElementById(`input-edit-sensor${n}`);
+                return el ? el.value.trim() : (this.equipoSeleccionado[`sensor${n}`] || '');
+            })
+            : [1, 2, 3, 4].map(n => this.equipoSeleccionado[`sensor${n}`] || '');
+
+        // Evitar asignar el mismo sensor en dos espacios
+        const noVacios = sensoresNuevos.filter(Boolean);
+        if (new Set(noVacios).size !== noVacios.length) {
+            alert('⚠️ Seleccionaste el mismo sensor más de una vez. Elige sensores distintos.');
+            btn.innerText = "Guardar";
+            btn.disabled = false;
+            return;
+        }
+
         try {
             const respuesta = await fetch(this.urls.edicionGeneral, {
                 method: 'POST',
@@ -394,22 +514,52 @@ class SoporteTecnico {
             });
             const resultado = await respuesta.json();
 
-            if (resultado.success) {
-                Object.assign(this.equipoSeleccionado, updates);
-                if (window.appLogin && this.equipoSeleccionado) {
-                    const eq = this.equipoSeleccionado;
-                    window.appLogin.registrarEventoAuditoria(
-                        'Soporte',
-                        'EDITAR_EQUIPO_SOPORTE',
-                        `ID: ${eq.id}`,
-                        `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Línea: ${eq.linea || ''} | ICCID: ${eq.iccid || ''})`
-                    );
-                }
-                this.abrirDetalles(this.equipoSeleccionado);
-                this.renderizar();
-            } else {
+            if (!resultado.success) {
                 throw new Error("No se encontró el ID en Sheets");
             }
+
+            // Vincular sensores en Salidas y SensoresFyT
+            const teniaSensores = Boolean(
+                this.equipoSeleccionado.sensor1 || this.equipoSeleccionado.sensor2 ||
+                this.equipoSeleccionado.sensor3 || this.equipoSeleccionado.sensor4
+            );
+            if (usaSensores || teniaSensores) {
+                const estadoFinal = (updates.estadoServicio || this.equipoSeleccionado.estadoServicioVisible || '').trim();
+                const respSens = await fetch(this.urls.principal, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        accion: 'vincular_sensores_salida',
+                        idEquipo: this.equipoSeleccionado.id,
+                        imeiEquipo: updates.imei || this.equipoSeleccionado.imei,
+                        cliente: updates.cliente || this.equipoSeleccionado.clienteVisible || this.equipoSeleccionado.cliente,
+                        estadoServicio: estadoFinal,
+                        sensores: sensoresNuevos
+                    })
+                });
+                const resSens = await respSens.json();
+                if (!resSens.success) {
+                    alert('⚠️ Se guardó la ficha, pero hubo un error al vincular sensores: ' + resSens.error);
+                } else {
+                    this.equipoSeleccionado.sensor1 = sensoresNuevos[0];
+                    this.equipoSeleccionado.sensor2 = sensoresNuevos[1];
+                    this.equipoSeleccionado.sensor3 = sensoresNuevos[2];
+                    this.equipoSeleccionado.sensor4 = sensoresNuevos[3];
+                }
+            }
+
+            Object.assign(this.equipoSeleccionado, updates);
+            if (window.appLogin && this.equipoSeleccionado) {
+                const eq = this.equipoSeleccionado;
+                window.appLogin.registrarEventoAuditoria(
+                    'Soporte',
+                    'EDITAR_EQUIPO_SOPORTE',
+                    `ID: ${eq.id}`,
+                    `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Sensores: ${sensoresNuevos.filter(Boolean).join(', ') || 'N/A'})`
+                );
+            }
+            this.abrirDetalles(this.equipoSeleccionado);
+            this.renderizar();
         } catch (error) {
             console.error(error);
             alert("Error al guardar en la base de datos.");
