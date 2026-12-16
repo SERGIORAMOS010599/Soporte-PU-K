@@ -11,6 +11,7 @@ class ModulosExtraStock {
         this.seleccionados = new Set();
         this.textoBusqueda = '';
         this.filtroSecundario = '';
+        this.timersGuardado = {};
 
         this.config = {
             resumen: {
@@ -22,13 +23,13 @@ class ModulosExtraStock {
             },
             accesorios: {
                 titulo: '🧰 Accesorios y Materiales',
-                subtitulo: 'Control de existencias de consumibles y materiales de instalación.',
+                subtitulo: 'Usa − / + o escribe una cantidad y presiona Enter para sumar. Activa Seleccionar para editar o eliminar.',
                 color: '#42a5f5',
                 filtroCol: null,
                 filtroLabel: 'Todos los niveles'
             },
             sensores: {
-                titulo: '📡 Sensores',
+                titulo: '📡 Sensores FyT',
                 subtitulo: 'Inventario de sensores de combustible/temperatura, MAC, medidas e IMEI vinculado.',
                 color: '#00e676',
                 filtroCol: 9,
@@ -199,13 +200,13 @@ class ModulosExtraStock {
 
         if (this.tipoActual === 'resumen') {
             if (colIdx === 0) return `<b style="color: #4dd0e1;">${txt}</b>`;
-            if (colIdx === 4) { // Total Stock
+            if (colIdx === 4) {
                 const n = parseFloat(txt) || 0;
                 const bg = n === 0 ? 'rgba(244,67,54,0.25)' : (n <= 10 ? 'rgba(255,193,7,0.25)' : 'rgba(0,230,118,0.2)');
                 const col = n === 0 ? '#ff5252' : (n <= 10 ? '#ffd54f' : '#00e676');
                 return `<span style="background:${bg}; color:${col}; padding:3px 10px; border-radius:6px; font-weight:bold;">${txt}</span>`;
             }
-            if (colIdx === 10) { // Perdidos
+            if (colIdx === 10) {
                 const n = parseFloat(txt) || 0;
                 return `<span style="color:${n > 0 ? '#ff5252' : '#888'}; font-weight:${n > 0 ? 'bold' : 'normal'};">${txt}</span>`;
             }
@@ -225,7 +226,7 @@ class ModulosExtraStock {
         if (this.tipoActual === 'sensores') {
             if (colIdx === 0) return `<b style="color:#4dd0e1;">${txt}</b>`;
             if (colIdx === 3 || colIdx === 4 || colIdx === 6) return `<span style="font-family:monospace; color:#ffb74d;">${txt}</span>`;
-            if (colIdx === 9) { // Estado del sensor
+            if (colIdx === 9) {
                 const up = txt.toUpperCase();
                 const esInst = up.includes('INSTALADO');
                 const bg = esInst ? 'rgba(0,230,118,0.18)' : 'rgba(158,158,158,0.18)';
@@ -265,17 +266,40 @@ class ModulosExtraStock {
                    </td>`
                 : '';
 
-            const tds = this.headers.map((_, i) =>
-                `<td style="padding: 9px 12px; border-bottom: 1px solid #242424; font-size: 0.83rem; color: #ddd; white-space: nowrap;">${this.formatearCelda(f.valores[i], i)}</td>`
-            ).join('');
+            const tds = this.headers.map((_, i) => {
+                const idCelda = (this.tipoActual === 'accesorios' && i === 1) ? `id="extra-exist-${f.filaSheet}"` : '';
+                return `<td ${idCelda} style="padding: 9px 12px; border-bottom: 1px solid #242424; font-size: 0.83rem; color: #ddd; white-space: nowrap;">${this.formatearCelda(f.valores[i], i)}</td>`;
+            }).join('');
+
+            let accionesHTML = '';
+            if (this.tipoActual === 'accesorios' && !this.modoSeleccion) {
+                accionesHTML = `
+                    <div style="display: inline-flex; align-items: center; gap: 6px; justify-content: center;">
+                        <button onclick="appStockExtras.ajustarExistencia(${f.filaSheet}, -1)" title="Restar 1"
+                            style="width: 28px; height: 28px; background: rgba(244,67,54,0.18); color: #ff5252; border: 1px solid #f4433660; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 1rem; line-height: 1;">−</button>
+                        <button onclick="appStockExtras.ajustarExistencia(${f.filaSheet}, 1)" title="Sumar 1"
+                            style="width: 28px; height: 28px; background: rgba(0,230,118,0.18); color: #00e676; border: 1px solid #00e67660; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 1rem; line-height: 1;">+</button>
+                        <input type="text" inputmode="numeric" id="extra-sumar-${f.filaSheet}" placeholder="+ Cant. ↵"
+                            title="Escribe una cantidad y presiona Enter para sumar (acepta negativos para restar)"
+                            onkeydown="if(event.key==='Enter'){ event.preventDefault(); appStockExtras.sumarDesdeInput(${f.filaSheet}, this); }"
+                            onfocus="this.style.borderColor='#42a5f5'" onblur="this.style.borderColor='#444'"
+                            style="width: 80px; padding: 5px 7px; background: #111; color: #fff; border: 1px solid #444; border-radius: 6px; font-size: 0.8rem; text-align: center; outline: none;">
+                        <span id="extra-sync-${f.filaSheet}" style="font-size: 0.78rem; min-width: 18px; display: inline-block; text-align: left;"></span>
+                    </div>
+                `;
+            } else {
+                accionesHTML = `
+                    <button onclick="appStockExtras.abrirFormulario(${f.filaSheet})" title="Editar" style="background: #2b2b2b; color: #ffb74d; border: 1px solid #444; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 0.78rem; margin-right: 4px;">✏️</button>
+                    <button onclick="appStockExtras.eliminarUno(${f.filaSheet})" title="Eliminar" style="background: #2b2b2b; color: #ff5252; border: 1px solid #444; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 0.78rem;">🗑️</button>
+                `;
+            }
 
             return `
                 <tr onmouseover="this.style.background='rgba(255,183,77,0.05)'" onmouseout="this.style.background='transparent'">
                     ${tdCheck}
                     ${tds}
                     <td style="padding: 8px 12px; border-bottom: 1px solid #242424; text-align: center; white-space: nowrap;">
-                        <button onclick="appStockExtras.abrirFormulario(${f.filaSheet})" title="Editar" style="background: #2b2b2b; color: #ffb74d; border: 1px solid #444; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 0.78rem; margin-right: 4px;">✏️</button>
-                        <button onclick="appStockExtras.eliminarUno(${f.filaSheet})" title="Eliminar" style="background: #2b2b2b; color: #ff5252; border: 1px solid #444; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 0.78rem;">🗑️</button>
+                        ${accionesHTML}
                     </td>
                 </tr>
             `;
@@ -295,6 +319,80 @@ class ModulosExtraStock {
         `;
 
         this.actualizarUITabSeleccion();
+    }
+
+    // --- AJUSTE RÁPIDO DE EXISTENCIAS (ACCESORIOS Y MATERIALES) ---
+    sumarDesdeInput(filaSheet, inputEl) {
+        if (!inputEl) return;
+        const raw = inputEl.value.trim().replace(',', '.');
+        const cantidad = parseFloat(raw);
+        if (isNaN(cantidad) || cantidad === 0) {
+            inputEl.value = '';
+            return;
+        }
+        inputEl.value = '';
+        this.ajustarExistencia(filaSheet, cantidad, true);
+    }
+
+    ajustarExistencia(filaSheet, delta, inmediato = false) {
+        const registro = this.filas.find(f => f.filaSheet === filaSheet);
+        if (!registro) return;
+
+        const actual = parseFloat(String(registro.valoresCrudos[1] ?? registro.valores[1] ?? '0').replace(/[^0-9.-]/g, '')) || 0;
+        const nueva = Math.max(0, Math.round((actual + delta) * 100) / 100);
+
+        registro.valores[1] = String(nueva);
+        registro.valoresCrudos[1] = nueva;
+
+        const celdaExist = document.getElementById(`extra-exist-${filaSheet}`);
+        if (celdaExist) {
+            celdaExist.innerHTML = this.formatearCelda(String(nueva), 1);
+        }
+
+        const indicador = document.getElementById(`extra-sync-${filaSheet}`);
+        if (indicador) indicador.innerText = '⏳';
+
+        if (this.timersGuardado[filaSheet]) {
+            clearTimeout(this.timersGuardado[filaSheet]);
+        }
+
+        const ejecutarGuardado = async () => {
+            try {
+                const valoresActualizar = registro.valoresCrudos.map((v, i) => i === 1 ? nueva : (v ?? ''));
+                const resp = await fetch(this.urlAppsScript, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        accion: 'editar_extra_stock',
+                        tipo: 'accesorios',
+                        filaSheet: filaSheet,
+                        valores: valoresActualizar
+                    })
+                });
+                const data = await resp.json();
+                const ind = document.getElementById(`extra-sync-${filaSheet}`);
+                if (data.success) {
+                    if (ind) {
+                        ind.innerText = '✅';
+                        setTimeout(() => { if (ind && ind.innerText === '✅') ind.innerText = ''; }, 1800);
+                    }
+                } else {
+                    if (ind) ind.innerText = '❌';
+                    alert('❌ Error al guardar existencia: ' + data.error);
+                    this.cargarDatos();
+                }
+            } catch (e) {
+                const ind = document.getElementById(`extra-sync-${filaSheet}`);
+                if (ind) ind.innerText = '❌';
+                alert('❌ Error de red al actualizar existencia.');
+            }
+        };
+
+        if (inmediato) {
+            ejecutarGuardado();
+        } else {
+            this.timersGuardado[filaSheet] = setTimeout(ejecutarGuardado, 500);
+        }
     }
 
     // --- SELECCIÓN MÚLTIPLE ---
@@ -349,7 +447,6 @@ class ModulosExtraStock {
         const registro = esEdicion ? this.filas.find(f => f.filaSheet === filaSheet) : null;
         const cfg = this.config[this.tipoActual];
 
-        // Plantilla de fórmulas de referencia para Resumen al añadir
         const formulasRef = (!esEdicion && this.tipoActual === 'resumen' && this.filas.length > 0)
             ? this.filas[0].formulas
             : [];
