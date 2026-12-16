@@ -28,7 +28,7 @@ class ModulosExtraStock {
                 filtroLabel: 'Todos los niveles'
             },
             sensores: {
-                titulo: '📡 Sensores FyT',
+                titulo: '📡 Sensores',
                 subtitulo: 'Inventario de sensores de combustible/temperatura, MAC, medidas e IMEI vinculado.',
                 color: '#00e676',
                 filtroCol: 9,
