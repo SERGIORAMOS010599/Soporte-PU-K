@@ -3,8 +3,7 @@ class SoporteTecnico {
         this.container = document.getElementById('grid-salidas');
         this.sheetId = '1JpRyU-cFuGpmZpfuTil7FicbyFUrX3GS_nMUZLSUKKM';
 
-        // URLs de microservicios en Google Apps Script (sin cambios)
-      this.urls = {
+        this.urls = {
             principal: 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec',
             jasperConsulta: 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec',
             edicionGeneral: 'https://script.google.com/macros/s/AKfycbzgwP6L_DDx5XXidThkm__ECIEX8uba7tbqTlh-JOWACArOkaoRPDIf80qaVsf7gwGz/exec'
@@ -12,9 +11,11 @@ class SoporteTecnico {
 
         this.equipos = [];
         this.equipoSeleccionado = null;
+        this.sensoresStockCache = null;
         this.Actual = localStorage.getItem('Global') || '';
         this.crearBotonReinicioMasivo();
         this.iniciar();
+    }
 
     // =========================================================================
     // 1. NAVEGACIÓN, CARGA DE INVENTARIO Y BÚSQUEDA GLOBAL
@@ -46,9 +47,9 @@ class SoporteTecnico {
         if (vistaDestino === 'soporte') {
             this.renderizar();
         }
-         if (vistaDestino === 'auditoria') {
+        if (vistaDestino === 'auditoria') {
             if (!window.appAuditoria && typeof SistemaAuditoriaPUK !== 'undefined') {
-             window.appAuditoria = new SistemaAuditoriaPUK('vista-auditoria');
+                window.appAuditoria = new SistemaAuditoriaPUK('vista-auditoria');
             }
             if (window.appAuditoria) {
                 window.appAuditoria.cargarEventos();
@@ -67,7 +68,11 @@ class SoporteTecnico {
         const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Salidas')}`;
 
         try {
-           const colsHeaders = (jsonInv.table.cols || []).map(c => String(c.label || '').trim().toUpperCase());
+            const respuestaInv = await fetch(urlInventario);
+            const textInv = await respuestaInv.text();
+            const jsonInv = JSON.parse(textInv.substring(47).slice(0, -2));
+
+            const colsHeaders = (jsonInv.table.cols || []).map(c => String(c.label || '').trim().toUpperCase());
             const idxS1 = colsHeaders.indexOf('SENSOR 1') !== -1 ? colsHeaders.indexOf('SENSOR 1') : 16;
             const idxS2 = colsHeaders.indexOf('SENSOR 2') !== -1 ? colsHeaders.indexOf('SENSOR 2') : 17;
             const idxS3 = colsHeaders.indexOf('SENSOR 3') !== -1 ? colsHeaders.indexOf('SENSOR 3') : 18;
@@ -169,8 +174,9 @@ class SoporteTecnico {
                 break;
             }
         }
+
         if (!Array.isArray(this.equipos)) this.equipos = [];
-        const equiposFiltrados = this.equipos.filter(eq => {
+
         const equiposFiltrados = this.equipos.filter(eq => {
             if (query === '') return true;
             return Object.values(eq).some(valor => String(valor).toLowerCase().includes(query));
@@ -238,7 +244,7 @@ class SoporteTecnico {
     }
 
     // =========================================================================
-    // 2. PANEL DE DETALLES Y EDICIÓN GENERAL
+    // 2. PANEL DE DETALLES, SENSORES FyT Y EDICIÓN GENERAL
     // =========================================================================
     abrirDetalles(eq) {
         document.body.classList.add('con-panel-abierto');
@@ -261,6 +267,7 @@ class SoporteTecnico {
         document.getElementById('det-marcaModeloUnidad').innerText = eq.marcaModeloUnidadVisible || eq.marcaModeloUnidad;
         document.getElementById('det-anio').innerText = eq.anioVisible || eq.anio;
         document.getElementById('det-numSerie').innerText = eq.numSerieVisible || eq.numSerie;
+
         const mostrarSensores = this.requiereSensores(eq.tipoServicio);
         [1, 2, 3, 4].forEach(n => {
             const fila = document.getElementById(`fila-det-sensor-${n}`);
@@ -425,7 +432,6 @@ class SoporteTecnico {
 
         if (!mostrar) return;
 
-        // Mostrar estado de carga si todavía no se crean los selects
         if (!this.sensoresStockCache) {
             [1, 2, 3, 4].forEach(n => {
                 const celda = document.getElementById(`det-sensor${n}`);
@@ -498,7 +504,6 @@ class SoporteTecnico {
             })
             : [1, 2, 3, 4].map(n => this.equipoSeleccionado[`sensor${n}`] || '');
 
-        // Evitar asignar el mismo sensor en dos espacios
         const noVacios = sensoresNuevos.filter(Boolean);
         if (new Set(noVacios).size !== noVacios.length) {
             alert('⚠️ Seleccionaste el mismo sensor más de una vez. Elige sensores distintos.');
@@ -518,7 +523,6 @@ class SoporteTecnico {
                 throw new Error("No se encontró el ID en Sheets");
             }
 
-            // Vincular sensores en Salidas y SensoresFyT
             const teniaSensores = Boolean(
                 this.equipoSeleccionado.sensor1 || this.equipoSeleccionado.sensor2 ||
                 this.equipoSeleccionado.sensor3 || this.equipoSeleccionado.sensor4
@@ -574,11 +578,9 @@ class SoporteTecnico {
     detectarProtocoloSuntech(modeloRaw) {
         const m = String(modeloRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-        // Generación Universal: ST4xxx, ST8xxx y ST3xxx de 4 dígitos (ST3000, ST3310...)
         if (/ST4\d/.test(m) || /ST8\d/.test(m) || /ST3\d{3}/.test(m)) {
             return 'UNIVERSAL';
         }
-        // Generación Pasada (Legacy): ST6xx, ST3xx (3 dígitos) y ST2xx
         if (/ST6\d/.test(m)) return 'ST600CMD';
         if (/ST3\d{2}(?!\d)/.test(m)) return 'ST300CMD';
         if (/ST2\d/.test(m)) return 'SA200CMD';
@@ -788,19 +790,19 @@ class SoporteTecnico {
 
     async consultarCerebroPUK(pregunta) {
         if (window.appLogin) {
-                    const eq = this.equipoSeleccionado || {};
-                    const resumenPedido = String(pregunta || '')
-                        .replace(/El técnico solicita:\s*"?/i, '')
-                        .split('"')[0]
-                        .trim()
-                        .slice(0, 120);
-                    window.appLogin.registrarEventoAuditoria(
-                        'Soporte',
-                        'CONSULTAR_CONFIG_PUK',
-                        eq.id ? `ID: ${eq.id}` : 'Asistente PU-K',
-                        `Solicitó a PU-K (${eq.marca || ''} ${eq.modelo || ''}): "${resumenPedido}"`
-                    );
-                }
+            const eq = this.equipoSeleccionado || {};
+            const resumenPedido = String(pregunta || '')
+                .replace(/El técnico solicita:\s*"?/i, '')
+                .split('"')[0]
+                .trim()
+                .slice(0, 120);
+            window.appLogin.registrarEventoAuditoria(
+                'Soporte',
+                'CONSULTAR_CONFIG_PUK',
+                eq.id ? `ID: ${eq.id}` : 'Asistente PU-K',
+                `Solicitó a PU-K (${eq.marca || ''} ${eq.modelo || ''}): "${resumenPedido}"`
+            );
+        }
         this.hablarPUK("Revisando mis manuales técnicos... Dame unos segundos 🐕", "pensando");
 
         try {
@@ -885,7 +887,6 @@ class SoporteTecnico {
                 spanIccid.innerHTML = `<b style="color:#00e676;">${iccidNuevo}</b>`;
             }
 
-            // Autoguardado en Sheets si faltaba o cambió Línea / ICCID
             if (eq) {
                 const lineaActual = String(eq.linea || '').trim();
                 const iccidActual = String(eq.iccid || '').trim();
@@ -1061,16 +1062,17 @@ class SoporteTecnico {
             alert("❌ Falla de red al intentar devolver el equipo.");
         }
     }
+
     // =========================================================================
     // 7. REINICIO MASIVO POR SMS (BOTÓN FLOTANTE SOLO EN SOPORTE)
     // =========================================================================
-crearBotonReinicioMasivo() {
+    crearBotonReinicioMasivo() {
         if (document.getElementById('btn-reinicio-masivo-flotante')) return;
 
         const btn = document.createElement('button');
         btn.id = 'btn-reinicio-masivo-flotante';
         btn.title = 'Reinicio masivo SMS (Equipos INSTALADO)';
-        btn.innerHTML = `<img src="img/puka-pc.png" alt="Reinicio Masivo" style="width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;">`;        
+        btn.innerHTML = `<img src="img/puka-pc.png" alt="Reinicio Masivo" style="width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none;">`;
         btn.style.cssText = `
             position: fixed;
             bottom: 115px;
