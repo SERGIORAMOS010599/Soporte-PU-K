@@ -5,6 +5,7 @@ class ChatFlotantePUK {
         this.urlAppsScript = 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec';
         this.adjuntosPUK = [];
         this.correoPendiente = null;
+        this.cacheReportes = {};
         this.inicializarDragAndDrop();
     }
 
@@ -116,7 +117,7 @@ class ChatFlotantePUK {
 
         const textoEspera = adjuntosAEnviar.length > 0
             ? 'Procesando solicitud y preparando correo... 🐕'
-            : 'Olfateando el manual y revisando el equipo... 🐕';
+            : 'Olfateando el inventario y revisando datos... 🐕';
         const idPensando = this.agregarBurbujaChat(textoEspera, 'puk-ia');
 
         const msgLower = mensajeUsuario.toLowerCase();
@@ -173,19 +174,24 @@ class ChatFlotantePUK {
                     .replace(/\*\*(.*?)\*\*/g, '<b style="color:#ffb74d;">$1</b>');
 
                 if (respuesta.requiereConfirmacion && respuesta.datosCorreo) {
+                    const idInputDest = 'puk-dest-' + Date.now();
                     this.correoPendiente = {
                         ...respuesta.datosCorreo,
-                        adjuntos: adjuntosAEnviar
+                        adjuntos: adjuntosAEnviar,
+                        idInputDest: idInputDest
                     };
 
                     const nombresAdjuntos = adjuntosAEnviar.length > 0
                         ? adjuntosAEnviar.map(a => a.nombre).join(', ')
-                        : '<span style="color:#ff5252;">Ninguno (sin factura adjunta)</span>';
+                        : '<span style="color:#999;">Ninguno</span>';
 
                     const tarjetaConfirmacion = `
                         ${textoHTML}
                         <div style="margin-top: 10px; background: #161616; border: 1px solid #444; border-radius: 8px; padding: 10px; font-size: 0.8rem; color: #ddd;">
-                            <div style="margin-bottom: 4px;"><b style="color:#ffb74d;">Para:</b> ${respuesta.datosCorreo.destinatarios}</div>
+                            <div style="margin-bottom: 6px;">
+                                <b style="color:#ffb74d;">Para:</b>
+                                <input type="text" id="${idInputDest}" value="${respuesta.datosCorreo.destinatarios || ''}" placeholder="correo@cliente.com" style="width: 100%; margin-top: 3px; padding: 5px 8px; background: #111; border: 1px solid #555; color: #fff; border-radius: 4px; font-size: 0.78rem; box-sizing: border-box;">
+                            </div>
                             <div style="margin-bottom: 4px;"><b style="color:#ffb74d;">Asunto:</b> ${respuesta.datosCorreo.asunto}</div>
                             <div style="margin-bottom: 8px;"><b style="color:#ffb74d;">Adjuntos:</b> 📎 ${nombresAdjuntos}</div>
                             <div style="background: #1f1f1f; border-left: 3px solid #ffb74d; padding: 8px; border-radius: 4px; white-space: pre-wrap; font-size: 0.78rem; color: #ccc; max-height: 180px; overflow-y: auto;">${respuesta.datosCorreo.cuerpo}</div>
@@ -197,7 +203,26 @@ class ChatFlotantePUK {
                     `;
                     this.agregarBurbujaChat(tarjetaConfirmacion, 'puk-ia');
                 } else {
-                    this.agregarBurbujaChat(textoHTML, 'puk-ia');
+                    let barraAcciones = '';
+                    if (respuesta.textoCopiable || (respuesta.datosExcel && respuesta.datosExcel.length > 0)) {
+                        const repId = 'rep-' + Date.now();
+                        this.cacheReportes[repId] = {
+                            textoCopiable: respuesta.textoCopiable || '',
+                            datosExcel: respuesta.datosExcel || [],
+                            nombreExcel: respuesta.nombreExcel || 'Reporte_Satelitales_PUK'
+                        };
+
+                        const btnCopiar = respuesta.textoCopiable
+                            ? `<button onclick="appPukChat.copiarListadoPUK('${repId}', this)" style="flex: 1; background: #263238; color: #90caf9; border: 1px solid #42a5f5; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: bold;">📋 Copiar listado</button>`
+                            : '';
+                        const btnExcel = (respuesta.datosExcel && respuesta.datosExcel.length > 0)
+                            ? `<button onclick="appPukChat.descargarExcelPUK('${repId}')" style="flex: 1; background: #1b5e20; color: #fff; border: 1px solid #4caf50; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: bold;">📥 Descargar Excel</button>`
+                            : '';
+
+                        barraAcciones = `<div style="display: flex; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #333;">${btnCopiar}${btnExcel}</div>`;
+                    }
+
+                    this.agregarBurbujaChat(textoHTML + barraAcciones, 'puk-ia');
                 }
             } else {
                 this.agregarBurbujaChat("¡Grrr! Hubo un error al pensar: " + respuesta.error, 'puk-ia');
@@ -210,15 +235,59 @@ class ChatFlotantePUK {
         }
     }
 
+    async copiarListadoPUK(repId, btn) {
+        const rep = this.cacheReportes[repId];
+        if (!rep || !rep.textoCopiable) return;
+        try {
+            await navigator.clipboard.writeText(rep.textoCopiable);
+            if (btn) {
+                const orig = btn.innerText;
+                btn.innerText = '✅ Copiado';
+                setTimeout(() => { btn.innerText = orig; }, 2000);
+            }
+        } catch (e) {
+            alert('No se pudo copiar automáticamente al portapapeles.');
+        }
+    }
+
+    descargarExcelPUK(repId) {
+        const rep = this.cacheReportes[repId];
+        if (!rep || !rep.datosExcel || rep.datosExcel.length === 0) return;
+        if (typeof XLSX === 'undefined') {
+            alert('⚠️ La librería XLSX no está cargada.');
+            return;
+        }
+        try {
+            const hoja = XLSX.utils.json_to_sheet(rep.datosExcel);
+            const libro = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(libro, hoja, 'Satelitales');
+            const fecha = new Date().toISOString().slice(0, 10);
+            XLSX.writeFile(libro, `${rep.nombreExcel}_${fecha}.xlsx`);
+        } catch (e) {
+            alert('❌ Error al generar Excel: ' + e.message);
+        }
+    }
+
     async confirmarEnvioCorreo(btn) {
         if (!this.correoPendiente) return;
 
-        const datosAEnviar = { ...this.correoPendiente };
+        const inputDest = this.correoPendiente.idInputDest
+            ? document.getElementById(this.correoPendiente.idInputDest)
+            : null;
+        const destinatariosFinal = inputDest ? inputDest.value.trim() : this.correoPendiente.destinatarios;
+
+        if (!destinatariosFinal) {
+            alert('⚠️ Escribe al menos un correo destinatario en el campo "Para:" antes de enviar.');
+            if (inputDest) inputDest.focus();
+            return;
+        }
+
+        const datosAEnviar = { ...this.correoPendiente, destinatarios: destinatariosFinal };
         this.correoPendiente = null;
 
         const cajaBotones = btn.parentElement;
         if (cajaBotones) {
-            cajaBotones.innerHTML = '<span style="color: #ffb74d; font-size: 0.8rem;">⏳ Enviando correo con adjuntos...</span>';
+            cajaBotones.innerHTML = '<span style="color: #ffb74d; font-size: 0.8rem;">⏳ Enviando correo...</span>';
         }
 
         try {
