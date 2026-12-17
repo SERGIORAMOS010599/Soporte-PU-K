@@ -253,7 +253,7 @@ class SoporteTecnico {
 
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <h1 class="titulo-detalles" id="det-titulo">${eq.unidadVisible || eq.unidad}</h1>
-            <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()">✏️</span>
+            <span class="icono-editar" onclick="appSoporte.()">✏️</span>
         `;
         document.getElementById('det-id').innerText = eq.id;
         document.getElementById('det-linea').innerText = eq.linea;
@@ -397,29 +397,73 @@ class SoporteTecnico {
         }
     }
 
-    obtenerOpcionesColumna(campo, campoVisible = null, extrasBase = []) {
-        const ignorar = new Set(['', 'N/A', 'S/N', 'SIN MARCA', 'SIN MODELO', 'SIN CLIENTE', 'PENDIENTE DE ASIGNAR']);
-        const mapaUnicos = new Map();
+    mostrarOpcionesCombo(idInput, filtrar = false) {
+        const input = document.getElementById(idInput);
+        const lista = document.getElementById(`drop-${idInput}`);
+        if (!input || !lista) return;
 
-        const agregar = (val) => {
-            const limpio = String(val || '').trim();
-            const clave = limpio.toUpperCase();
-            if (!ignorar.has(clave) && !mapaUnicos.has(clave)) {
-                mapaUnicos.set(clave, limpio);
+        const opciones = (this.combosOpciones && this.combosOpciones[idInput]) || [];
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        const query = norm(input.value);
+
+        let resultados = opciones;
+        if (filtrar && query !== '') {
+            resultados = opciones
+                .filter(op => norm(op).includes(query))
+                .sort((a, b) => {
+                    const aStart = norm(a).startsWith(query) ? 0 : 1;
+                    const bStart = norm(b).startsWith(query) ? 0 : 1;
+                    return aStart - bStart || a.localeCompare(b, 'es', { sensitivity: 'base' });
+                });
+        }
+
+        if (resultados.length === 0) {
+            if (query !== '') {
+                lista.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${input.value.trim()}" se guardará como valor nuevo</div>`;
+                lista.style.display = 'block';
+            } else {
+                lista.style.display = 'none';
             }
-        };
+            return;
+        }
 
-        extrasBase.forEach(agregar);
-        (this.equipos || []).forEach(eq => {
-            agregar(eq[campo]);
-            if (campoVisible) agregar(eq[campoVisible]);
-        });
+        const valActualNorm = norm(input.value);
+        lista.innerHTML = resultados.map(op => {
+            const esActual = valActualNorm && norm(op) === valActualNorm;
+            const opEnc = encodeURIComponent(op).replace(/'/g, '%27');
+            return `
+                <div onmousedown="event.preventDefault(); appSoporte.seleccionarOpcionCombo('${idInput}', '${opEnc}')"
+                    onmouseover="this.style.background='#2a2a2a'; this.style.color='#ffb74d';"
+                    onmouseout="this.style.background='${esActual ? 'rgba(255,183,77,0.12)' : 'transparent'}'; this.style.color='${esActual ? '#ffb74d' : '#eee'}';"
+                    style="padding: 7px 10px; cursor: pointer; font-size: 0.85rem; border-bottom: 1px solid #222; background: ${esActual ? 'rgba(255,183,77,0.12)' : 'transparent'}; color: ${esActual ? '#ffb74d' : '#eee'};">
+                    ${op}
+                </div>
+            `;
+        }).join('');
 
-        return Array.from(mapaUnicos.values()).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+        lista.style.display = 'block';
+    }
+
+    seleccionarOpcionCombo(idInput, valorCodificado) {
+        const input = document.getElementById(idInput);
+        const valor = decodeURIComponent(valorCodificado);
+        if (input) input.value = valor;
+        this.ocultarOpcionesCombo(idInput);
+
+        if (idInput === 'input-edit-tipoServicio') {
+            this.actualizarVisibilidadSensoresEdicion(valor);
+        }
+    }
+
+    ocultarOpcionesCombo(idInput) {
+        const lista = document.getElementById(`drop-${idInput}`);
+        if (lista) lista.style.display = 'none';
     }
 
     async activarEdicionGeneral() {
         const eq = this.equipoSeleccionado;
+        this.combosOpciones = {};
+
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <input type="text" id="input-edit-unidad" value="${String(eq.unidad || '').replace(/"/g, '&quot;')}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
             <button class="btn-guardar-edicion" onclick="appSoporte.guardarEdicionGeneral()">Guardar</button>
@@ -431,20 +475,20 @@ class SoporteTecnico {
             document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valSeguro}" class="input-edicion-general" ${extraAttr}>`;
         };
 
-        const crearComboEditable = (idHTML, idInput, idLista, valor, opciones, extraAttr = '') => {
+        const crearComboEditable = (idHTML, idInput, valor, opciones, onInputExtra = '') => {
+            this.combosOpciones[idInput] = opciones;
             const valSeguro = String(valor || '').replace(/"/g, '&quot;');
-            const opcionesHTML = opciones
-                .map(op => `<option value="${String(op).replace(/"/g, '&quot;')}"></option>`)
-                .join('');
+            const eventoInput = `appSoporte.mostrarOpcionesCombo('${idInput}', true); ${onInputExtra}`;
 
             document.getElementById(idHTML).innerHTML = `
-                <div style="display: flex; align-items: center; gap: 6px; width: 100%;">
-                    <input type="text" id="${idInput}" list="${idLista}" value="${valSeguro}" class="input-edicion-general" autocomplete="off" style="flex: 1;" ${extraAttr}>
-                    <button type="button" title="Ver todas las opciones"
-                        onclick="const inp = document.getElementById('${idInput}'); inp.value=''; inp.focus(); inp.dispatchEvent(new Event('input'));"
-                        style="background: #222; color: #ffb74d; border: 1px solid #444; border-radius: 4px; padding: 4px 7px; cursor: pointer; font-size: 0.75rem; flex-shrink: 0;">▼</button>
+                <div style="position: relative; width: 100%;">
+                    <input type="text" id="${idInput}" value="${valSeguro}" class="input-edicion-general" autocomplete="off"
+                        onfocus="appSoporte.mostrarOpcionesCombo('${idInput}', false)"
+                        onclick="appSoporte.mostrarOpcionesCombo('${idInput}', false)"
+                        oninput="${eventoInput}"
+                        onblur="appSoporte.ocultarOpcionesCombo('${idInput}')">
+                    <div id="drop-${idInput}" style="display: none; position: absolute; left: 0; right: 0; top: calc(100% + 2px); max-height: 190px; overflow-y: auto; background: #161616; border: 1px solid #ffb74d; border-radius: 6px; z-index: 9999; box-shadow: 0 8px 20px rgba(0,0,0,0.75); text-align: left;"></div>
                 </div>
-                <datalist id="${idLista}">${opcionesHTML}</datalist>
             `;
         };
 
@@ -458,11 +502,11 @@ class SoporteTecnico {
         crearInput('det-iccid', 'input-edit-iccid', eq.iccid);
         crearInput('det-imei', 'input-edit-imei', eq.imei);
 
-        crearComboEditable('det-marca', 'input-edit-marca', 'dl-soporte-marca', eq.marca, opMarcas);
-        crearComboEditable('det-modelo', 'input-edit-modelo', 'dl-soporte-modelo', eq.modelo, opModelos);
-        crearComboEditable('det-cliente', 'input-edit-cliente', 'dl-soporte-cliente', eq.clienteVisible || eq.cliente, opClientes);
-        crearComboEditable('det-tipo-servicio', 'input-edit-tipoServicio', 'dl-soporte-tipo-servicio', eq.tipoServicio, opTiposServicio, `oninput="appSoporte.actualizarVisibilidadSensoresEdicion(this.value)"`);
-        crearComboEditable('det-servicio', 'input-edit-estadoServicio', 'dl-soporte-estado-servicio', eq.estadoServicioVisible || eq.estadoServicio, opEstadosServicio);
+        crearComboEditable('det-marca', 'input-edit-marca', eq.marca, opMarcas);
+        crearComboEditable('det-modelo', 'input-edit-modelo', eq.modelo, opModelos);
+        crearComboEditable('det-cliente', 'input-edit-cliente', eq.clienteVisible || eq.cliente, opClientes);
+        crearComboEditable('det-tipo-servicio', 'input-edit-tipoServicio', eq.tipoServicio, opTiposServicio, 'appSoporte.actualizarVisibilidadSensoresEdicion(this.value);');
+        crearComboEditable('det-servicio', 'input-edit-estadoServicio', eq.estadoServicioVisible || eq.estadoServicio, opEstadosServicio);
 
         crearInput('det-marcaModeloUnidad', 'input-edit-marcaModeloUnidad', eq.marcaModeloUnidad);
         crearInput('det-anio', 'input-edit-anio', eq.anio);
