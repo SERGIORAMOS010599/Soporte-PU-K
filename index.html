@@ -190,41 +190,12 @@
             </div>
 
             <div class="stock-table-wrapper">
-                    <thead>
-                        <tr>
-                            <th class="col-check oculto" style="width: 40px; text-align: center;">
-                                <input type="checkbox" id="check-all-stock" class="stock-checkbox" onclick="appStock.toggleTodos(this)">
-                            </th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('fecha', this)">FECHA ENT.</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('marca', this)">MARCA</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('modelo', this)">MODELO</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('id', this)">ID</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('imei', this)">IMEI / SERIE</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('iccid', this)">ICCID (Línea)</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('compania', this)">COMPAÑÍA</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('estado', this)">ESTADO</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('ubicacion', this)">UBICACIÓN</th>
-                            <th class="sortable" onclick="appStock.ordenarTabla('tipoServicio', this)">TIPO SERV.</th>
-                            <th>COMENTARIO</th>
-                            <th>FOTO</th>
-                            <th style="text-align: center;">ACCIONES</th>
-                        </tr>
-                    </thead>
-                    <tbody id="tbody-stock">
-                        <!-- Inyección por JS -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
-            
-            <div class="stock-table-wrapper">
                 <table class="stock-table" id="tabla-stock-id">
                     <thead>
                         <tr>
                             <th class="col-check oculto" style="width: 40px; text-align: center;">
                                 <input type="checkbox" id="check-all-stock" class="stock-checkbox" onclick="appStock.toggleTodos(this)">
                             </th>
-                            <!-- CABECERAS DE STOCK ORDENABLES -->
                             <th class="sortable" onclick="appStock.ordenarTabla('fecha', this)">FECHA ENT.</th>
                             <th class="sortable" onclick="appStock.ordenarTabla('marca', this)">MARCA</th>
                             <th class="sortable" onclick="appStock.ordenarTabla('modelo', this)">MODELO</th>
@@ -348,7 +319,7 @@
     <!-- Carga de Scripts -->
     <script src="stock.js?v=2"></script>
     <script src="stock-extras.js?v=2"></script>
-    <script src="soporte.js?v=2"></script>
+    <script src="soporte.js?v=4"></script>
     <script src="monitormapon.js?v=2"></script>
     <script src="diagnostico.js?v=2"></script> 
     <script src="satelitales.js?v=2"></script>
