@@ -397,24 +397,73 @@ class SoporteTecnico {
         }
     }
 
+    obtenerOpcionesColumna(campo, campoVisible = null, extrasBase = []) {
+        const ignorar = new Set(['', 'N/A', 'S/N', 'SIN MARCA', 'SIN MODELO', 'SIN CLIENTE', 'PENDIENTE DE ASIGNAR']);
+        const mapaUnicos = new Map();
+
+        const agregar = (val) => {
+            const limpio = String(val || '').trim();
+            const clave = limpio.toUpperCase();
+            if (!ignorar.has(clave) && !mapaUnicos.has(clave)) {
+                mapaUnicos.set(clave, limpio);
+            }
+        };
+
+        extrasBase.forEach(agregar);
+        (this.equipos || []).forEach(eq => {
+            agregar(eq[campo]);
+            if (campoVisible) agregar(eq[campoVisible]);
+        });
+
+        return Array.from(mapaUnicos.values()).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    }
+
     async activarEdicionGeneral() {
         const eq = this.equipoSeleccionado;
         document.getElementById('det-titulo-contenedor').innerHTML = `
-            <input type="text" id="input-edit-unidad" value="${eq.unidad}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
+            <input type="text" id="input-edit-unidad" value="${String(eq.unidad || '').replace(/"/g, '&quot;')}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
             <button class="btn-guardar-edicion" onclick="appSoporte.guardarEdicionGeneral()">Guardar</button>
             <button class="btn-cancelar" onclick="appSoporte.abrirDetalles(appSoporte.equipoSeleccionado)" style="padding: 5px;">✖</button>
         `;
+
         const crearInput = (idHTML, idInput, valor, extraAttr = '') => {
-            document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valor}" class="input-edicion-general" ${extraAttr}>`;
+            const valSeguro = String(valor || '').replace(/"/g, '&quot;');
+            document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valSeguro}" class="input-edicion-general" ${extraAttr}>`;
         };
+
+        const crearComboEditable = (idHTML, idInput, idLista, valor, opciones, extraAttr = '') => {
+            const valSeguro = String(valor || '').replace(/"/g, '&quot;');
+            const opcionesHTML = opciones
+                .map(op => `<option value="${String(op).replace(/"/g, '&quot;')}"></option>`)
+                .join('');
+
+            document.getElementById(idHTML).innerHTML = `
+                <div style="display: flex; align-items: center; gap: 6px; width: 100%;">
+                    <input type="text" id="${idInput}" list="${idLista}" value="${valSeguro}" class="input-edicion-general" autocomplete="off" style="flex: 1;" ${extraAttr}>
+                    <button type="button" title="Ver todas las opciones"
+                        onclick="const inp = document.getElementById('${idInput}'); inp.value=''; inp.focus(); inp.dispatchEvent(new Event('input'));"
+                        style="background: #222; color: #ffb74d; border: 1px solid #444; border-radius: 4px; padding: 4px 7px; cursor: pointer; font-size: 0.75rem; flex-shrink: 0;">▼</button>
+                </div>
+                <datalist id="${idLista}">${opcionesHTML}</datalist>
+            `;
+        };
+
+        const opMarcas = this.obtenerOpcionesColumna('marca');
+        const opModelos = this.obtenerOpcionesColumna('modelo');
+        const opClientes = this.obtenerOpcionesColumna('cliente', 'clienteVisible');
+        const opTiposServicio = this.obtenerOpcionesColumna('tipoServicio');
+        const opEstadosServicio = this.obtenerOpcionesColumna('estadoServicio', 'estadoServicioVisible', ['INSTALADO', 'PENDIENTE']);
+
         crearInput('det-linea', 'input-edit-linea', eq.linea);
         crearInput('det-iccid', 'input-edit-iccid', eq.iccid);
         crearInput('det-imei', 'input-edit-imei', eq.imei);
-        crearInput('det-marca', 'input-edit-marca', eq.marca);
-        crearInput('det-modelo', 'input-edit-modelo', eq.modelo);
-        crearInput('det-cliente', 'input-edit-cliente', eq.cliente);
-        crearInput('det-tipo-servicio', 'input-edit-tipoServicio', eq.tipoServicio, `oninput="appSoporte.actualizarVisibilidadSensoresEdicion(this.value)"`);
-        crearInput('det-servicio', 'input-edit-estadoServicio', eq.estadoServicio);
+
+        crearComboEditable('det-marca', 'input-edit-marca', 'dl-soporte-marca', eq.marca, opMarcas);
+        crearComboEditable('det-modelo', 'input-edit-modelo', 'dl-soporte-modelo', eq.modelo, opModelos);
+        crearComboEditable('det-cliente', 'input-edit-cliente', 'dl-soporte-cliente', eq.clienteVisible || eq.cliente, opClientes);
+        crearComboEditable('det-tipo-servicio', 'input-edit-tipoServicio', 'dl-soporte-tipo-servicio', eq.tipoServicio, opTiposServicio, `oninput="appSoporte.actualizarVisibilidadSensoresEdicion(this.value)"`);
+        crearComboEditable('det-servicio', 'input-edit-estadoServicio', 'dl-soporte-estado-servicio', eq.estadoServicioVisible || eq.estadoServicio, opEstadosServicio);
+
         crearInput('det-marcaModeloUnidad', 'input-edit-marcaModeloUnidad', eq.marcaModeloUnidad);
         crearInput('det-anio', 'input-edit-anio', eq.anio);
         crearInput('det-numSerie', 'input-edit-numSerie', eq.numSerie);
