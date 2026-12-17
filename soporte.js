@@ -12,6 +12,7 @@ class SoporteTecnico {
         this.equipos = [];
         this.equipoSeleccionado = null;
         this.sensoresStockCache = null;
+        this.combosOpciones = {};
         this.Actual = localStorage.getItem('Global') || '';
         this.crearBotonReinicioMasivo();
         this.iniciar();
@@ -253,7 +254,7 @@ class SoporteTecnico {
 
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <h1 class="titulo-detalles" id="det-titulo">${eq.unidadVisible || eq.unidad}</h1>
-            <span class="icono-editar" onclick="appSoporte.()">✏️</span>
+            <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()">✏️</span>
         `;
         document.getElementById('det-id').innerText = eq.id;
         document.getElementById('det-linea').innerText = eq.linea;
@@ -395,6 +396,27 @@ class SoporteTecnico {
         } catch (e) {
             console.warn('No se pudo sincronizar estado de sensores:', e);
         }
+    }
+
+    obtenerOpcionesColumna(campo, campoVisible = null, extrasBase = []) {
+        const ignorar = new Set(['', 'N/A', 'S/N', 'SIN MARCA', 'SIN MODELO', 'SIN CLIENTE', 'PENDIENTE DE ASIGNAR']);
+        const mapaUnicos = new Map();
+
+        const agregar = (val) => {
+            const limpio = String(val || '').trim();
+            const clave = limpio.toUpperCase();
+            if (!ignorar.has(clave) && !mapaUnicos.has(clave)) {
+                mapaUnicos.set(clave, limpio);
+            }
+        };
+
+        extrasBase.forEach(agregar);
+        (this.equipos || []).forEach(eq => {
+            agregar(eq[campo]);
+            if (campoVisible) agregar(eq[campoVisible]);
+        });
+
+        return Array.from(mapaUnicos.values()).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
     }
 
     mostrarOpcionesCombo(idInput, filtrar = false) {
