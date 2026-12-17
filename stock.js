@@ -80,6 +80,31 @@ class ControlInventario {
     }
 
     async enviarSeleccionadosASalidas() {
+        const marcasSatelitales = ['GLOBALSTAR', 'SPOT', 'IRIDIUM', 'SMARTONE', 'ORBCOMM'];
+        const checksMarcados = Array.from(document.querySelectorAll('#tbody-stock input[type="checkbox"]:checked'));
+        const satelitalesBloqueados = [];
+
+        checksMarcados.forEach(cb => {
+            const fila = cb.closest('tr');
+            if (!fila) return;
+            const marca = (fila.cells[2]?.innerText || '').trim();
+            const modelo = (fila.cells[3]?.innerText || '').trim();
+            const imei = (fila.cells[5]?.innerText || fila.cells[4]?.innerText || '').trim();
+            const texto = `${marca} ${modelo}`.toUpperCase();
+
+            if (marcasSatelitales.some(m => texto.includes(m))) {
+                satelitalesBloqueados.push(`• ${marca} ${modelo} (${imei})`);
+            }
+        });
+
+        if (satelitalesBloqueados.length > 0) {
+            alert(
+                `🛰️ Movimiento bloqueado: seleccionaste ${satelitalesBloqueados.length} equipo(s) satelital(es):\n\n` +
+                satelitalesBloqueados.join('\n') +
+                `\n\nLos equipos satelitales solo deben enviarse con el botón "🛰️ Enviar a Satelitales".`
+            );
+            return;
+        }
         const checkboxes = document.querySelectorAll('.check-item:checked');
         if (checkboxes.length === 0) return alert("⚠️ Selecciona al menos un equipo.");
         const imeisSeleccionados = Array.from(checkboxes).map(cb => cb.value);
