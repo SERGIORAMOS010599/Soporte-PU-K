@@ -1177,7 +1177,51 @@ class SoporteTecnico {
             alert("❌ Falla de red al intentar devolver el equipo.");
         }
     }
+async eliminarEquipoDefinitivo() {
+        const eq = this.equipoSeleccionado;
+        if (!eq) return;
 
+        const confirmado = confirm(
+            `¿Estás seguro de eliminar este equipo (${eq.unidadVisible || eq.unidad} | ID: ${eq.id})?\n\nSe eliminará definitivamente del inventario.`
+        );
+        if (!confirmado) return;
+
+        try {
+            const peticion = await fetch(this.urls.principal, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'eliminar_equipo_salida',
+                    idEquipo: eq.id,
+                    imeiEquipo: eq.imei,
+                    unidad: eq.unidadVisible || eq.unidad,
+                    cliente: eq.clienteVisible || eq.cliente,
+                    usuarioCorreo: window.appLogin?.obtenerUsuarioActual()?.correo || '',
+                    usuarioNombre: window.appLogin?.obtenerUsuarioActual()?.nombre || ''
+                })
+            });
+            const respuesta = await peticion.json();
+
+            if (respuesta.success) {
+                if (window.appLogin) {
+                    window.appLogin.registrarEventoAuditoria(
+                        'Soporte',
+                        'ELIMINAR_EQUIPO_SALIDA',
+                        `ID: ${eq.id}`,
+                        `Eliminó definitivamente de Salidas: ${eq.unidadVisible || eq.unidad} (${eq.marca} ${eq.modelo} | IMEI: ${eq.imei})`
+                    );
+                }
+                alert(`✅ ${respuesta.mensaje}`);
+                this.cerrarDetalles();
+                this.iniciar();
+            } else {
+                alert('❌ Error al eliminar: ' + respuesta.error);
+            }
+        } catch (error) {
+            console.error(error);
+            alert('❌ Error de red al intentar eliminar el equipo.');
+        }
+    }
     // =========================================================================
     // 7. REINICIO MASIVO POR SMS (BOTÓN FLOTANTE SOLO EN SOPORTE)
     // =========================================================================
