@@ -78,7 +78,7 @@ class SoporteTecnico {
             const idxS2 = colsHeaders.indexOf('SENSOR 2') !== -1 ? colsHeaders.indexOf('SENSOR 2') : 17;
             const idxS3 = colsHeaders.indexOf('SENSOR 3') !== -1 ? colsHeaders.indexOf('SENSOR 3') : 18;
             const idxS4 = colsHeaders.indexOf('SENSOR 4') !== -1 ? colsHeaders.indexOf('SENSOR 4') : 19;
-
+            const idxTecnico = colsHeaders.findIndex(h => h.includes('TECNICO') || h.includes('TÉCNICO') || h.includes('TALLER'));
             this.equipos = [];
             jsonInv.table.rows.forEach((row, index) => {
                 if (row && row.c && index > 0) {
@@ -102,7 +102,8 @@ class SoporteTecnico {
                         sensor1: val(idxS1) || '',
                         sensor2: val(idxS2) || '',
                         sensor3: val(idxS3) || '',
-                        sensor4: val(idxS4) || ''
+                        sensor4: val(idxS4) || '',
+                        tecnico: idxTecnico !== -1 ? (val(idxTecnico) || '---') : '---'
                     };
                     if (equipo.id !== 'N/A' && String(equipo.id).trim() !== '') {
                         this.equipos.push(equipo);
@@ -254,7 +255,8 @@ class SoporteTecnico {
 
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <h1 class="titulo-detalles" id="det-titulo">${eq.unidadVisible || eq.unidad}</h1>
-            <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()">✏️</span>
+            <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()" title="Editar equipo">✏️</span>
+            <span class="icono-editar" onclick="appSoporte.eliminarEquipoDefinitivo()" title="Eliminar equipo definitivamente" style="border-color: rgba(255, 82, 82, 0.45); color: #ff5252;">🗑️</span>
         `;
         document.getElementById('det-id').innerText = eq.id;
         document.getElementById('det-linea').innerText = eq.linea;
@@ -265,6 +267,8 @@ class SoporteTecnico {
         document.getElementById('det-cliente').innerText = eq.clienteVisible || eq.cliente;
         document.getElementById('det-tipo-servicio').innerText = eq.tipoServicio;
         document.getElementById('det-servicio').innerText = eq.estadoServicioVisible || eq.estadoServicio;
+        const elTec = document.getElementById('det-tecnico');
+        if (elTec) elTec.innerText = eq.tecnico || '---';
         document.getElementById('det-marcaModeloUnidad').innerText = eq.marcaModeloUnidadVisible || eq.marcaModeloUnidad;
         document.getElementById('det-anio').innerText = eq.anioVisible || eq.anio;
         document.getElementById('det-numSerie').innerText = eq.numSerieVisible || eq.numSerie;
