@@ -80,55 +80,297 @@ class ControlInventario {
     }
 
     async enviarSeleccionadosASalidas() {
-        const marcasSatelitales = ['GLOBALSTAR', 'SPOT', 'IRIDIUM', 'SMARTONE', 'ORBCOMM'];
         const checksMarcados = Array.from(document.querySelectorAll('#tbody-stock input[type="checkbox"]:checked'));
-        const satelitalesBloqueados = [];
+        if (checksMarcados.length === 0) {
+            alert('⚠️ Selecciona al menos un equipo para enviar a Salidas.');
+            return;
+        }
+
+        const marcasSatelitales = ['GLOBALSTAR', 'SPOT', 'IRIDIUM', 'SMARTONE', 'ORBCOMM'];
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+
+        const errores = [];
+        const equiposValidos = [];
 
         checksMarcados.forEach(cb => {
             const fila = cb.closest('tr');
             if (!fila) return;
+
             const marca = (fila.cells[2]?.innerText || '').trim();
             const modelo = (fila.cells[3]?.innerText || '').trim();
-            const imei = (fila.cells[5]?.innerText || fila.cells[4]?.innerText || '').trim();
-            const texto = `${marca} ${modelo}`.toUpperCase();
+            const id = (fila.cells[4]?.innerText || '').trim();
+            const imei = (fila.cells[5]?.innerText || '').trim();
+            const celdaLineaIccid = (fila.cells[6]?.innerText || '').trim();
+            const tipoServ = (fila.cells[10]?.innerText || '').trim();
 
-            if (marcasSatelitales.some(m => texto.includes(m))) {
-                satelitalesBloqueados.push(`• ${marca} ${modelo} (${imei})`);
+            const motivos = [];
+
+            // 1. Bloqueo de satelitales
+            if (marcasSatelitales.some(m => `${marca} ${modelo}`.toUpperCase().includes(m))) {
+                motivos.push('Es satelital (debe enviarse con "🛰️ Enviar a Satelitales")');
+            }
+
+            // 2. Validar Línea (10 dígitos) e ICCID (19 dígitos) desde la celda combinada
+            const bloquesNum = celdaLineaIccid.match(/\d+/g) || [];
+            const tieneLinea10 = bloquesNum.some(n => n.length === 10);
+            const tieneIccid19 = bloquesNum.some(n => n.length === 19);
+
+            if (!tieneLinea10) {
+                motivos.push('Línea vacía, en N/A o sin 10 dígitos numéricos');
+            }
+            if (!tieneIccid19) {
+                motivos.push('ICCID vacío, en N/A o sin 19 dígitos numéricos');
+            }
+
+            // 3. Validar Tipo de Servicio
+            const tipoNorm = norm(tipoServ);
+            if (!tipoNorm || tipoNorm === 'N/A' || tipoNorm.includes('SIN PROGRAMAR') || tipoNorm.includes('SIN PRORGAMAR')) {
+                motivos.push('Tipo de servicio vacío o "SIN PROGRAMAR"');
+            }
+
+            if (motivos.length > 0) {
+                errores.push(`• ${marca} ${modelo} (ID: ${id || imei}):\n   - ${motivos.join('\n   - ')}`);
+            } else {
+                equiposValidos.push({ id: id || imei, imei, marca, modelo });
             }
         });
 
-        if (satelitalesBloqueados.length > 0) {
+        if (errores.length > 0) {
             alert(
-                `🛰️ Movimiento bloqueado: seleccionaste ${satelitalesBloqueados.length} equipo(s) satelital(es):\n\n` +
-                satelitalesBloqueados.join('\n') +
-                `\n\nLos equipos satelitales solo deben enviarse con el botón "🛰️ Enviar a Satelitales".`
+                `❌ No se puede dar salida hasta corregir los siguientes equipos:\n\n` +
+                errores.join('\n\n')
             );
             return;
         }
-        const checkboxes = document.querySelectorAll('.check-item:checked');
-        if (checkboxes.length === 0) return alert("⚠️ Selecciona al menos un equipo.");
-        const imeisSeleccionados = Array.from(checkboxes).map(cb => cb.value);
-        if (!confirm(`📦 ¿Mover ${imeisSeleccionados.length} equipo(s) a Salidas?`)) return;
 
-        const btn = document.getElementById('btn-enviar-salidas');
-        btn.innerText = "⏳ Moviendo..."; btn.disabled = true;
+        this.equiposPendientesEnvio = equiposValidos;
+        await this.abrirModalEnvioSalidas();
+    }
+
+    async abrirModalEnvioSalidas() {
+        const existente = document.getElementById('modal-envio-salidas');
+        if (existente) existente.remove();
+
+        const urlApi = this.urlAppsScript || 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec';
+
+        // Crear modal en estado de carga
+        const htmlBase = `
+            <div id="modal-envio-salidas" style="position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 9995; display: flex; justify-content: center; align-items: center; padding: 15px;">
+                <div style="background: #181818; border: 1px solid #ffb74d; border-radius: 12px; width: 100%; max-width: 560px; padding: 22px; color: #eee; box-shadow: 0 15px 45px rgba(0,0,0,0.85);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2e2e2e; padding-bottom: 12px; margin-bottom: 16px;">
+                        <div>
+                            <h3 style="margin: 0; color: #ffb74d;">📦 Enviar a Salidas (${this.equiposPendientesEnvio.length} equipo(s))</h3>
+                            <small style="color: #888;">Los equipos entrarán en estado <b style="color:#00e676;">STOCK TECNICO</b></small>
+                        </div>
+                        <button onclick="document.getElementById('modal-envio-salidas').remove()" style="background: none; border: none; color: #aaa; font-size: 20px; cursor: pointer;">✖</button>
+                    </div>
+                    <div id="envio-modal-body">
+                        <p style="text-align: center; color: #ffb74d; padding: 25px;">⏳ Cargando clientes y talleres/técnicos...</p>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.insertAdjacentHTML('beforeend', htmlBase);
+
         try {
-            const peticion = await fetch(this.urlAppsScript, {
+            const resp = await fetch(urlApi, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ accion: "mover_a_salidas", imeis: imeisSeleccionados })
+                body: JSON.stringify({ accion: 'obtener_catalogos_envio' })
             });
-            const respuesta = await peticion.json();
-            if (respuesta.success) {
-                alert(`✅ ¡Éxito! ${respuesta.mensaje}`);
-                this.toggleModoSeleccion(); 
-                this.cargarDatos(); 
-                if (window.appSoporte) window.appSoporte.iniciar(); 
-            } else alert("❌ Error: " + respuesta.error);
-        } catch (error) {
-            alert("❌ Falla de red al intentar conectar.");
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.error || 'Error cargando catálogos');
+
+            this.catalogosEnvio = {
+                clientes: data.clientes || [],
+                tecnicos: data.tecnicos || []
+            };
+
+            const opcionesTec = this.catalogosEnvio.tecnicos.length > 0
+                ? `<option value="">-- Selecciona un Taller / Técnico --</option>` +
+                  this.catalogosEnvio.tecnicos.map(t =>
+                      `<option value="${t.nombre.replace(/"/g, '&quot;')}">${t.nombre}${t.plaza ? ` (${t.plaza})` : ''}</option>`
+                  ).join('')
+                : `<option value="">-- Aún no hay técnicos registrados --</option>`;
+
+            const mostrarNuevoPorDefecto = this.catalogosEnvio.tecnicos.length === 0;
+
+            const body = document.getElementById('envio-modal-body');
+            if (!body) return;
+
+            body.innerHTML = `
+                <div style="display: flex; flex-direction: column; gap: 14px;">
+                    <!-- CLIENTE (COMBOBOX EDITABLE OPCIONAL) -->
+                    <div>
+                        <label style="display: block; color: #ccc; font-size: 0.82rem; margin-bottom: 5px;">
+                            Cliente <span style="color:#777;">(Opcional — puede quedar vacío o en N/A)</span>:
+                        </label>
+                        <div style="position: relative; width: 100%;">
+                            <input type="text" id="envio-cliente-input" placeholder="N/A (clic para ver clientes o escribe uno nuevo)" autocomplete="off"
+                                onfocus="appStock.mostrarClientesEnvio(false)"
+                                onclick="appStock.mostrarClientesEnvio(false)"
+                                oninput="appStock.mostrarClientesEnvio(true)"
+                                onblur="setTimeout(()=>{ const d=document.getElementById('drop-envio-cliente'); if(d) d.style.display='none'; }, 150)"
+                                style="width: 100%; padding: 9px 11px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;">
+                            <div id="drop-envio-cliente" style="display: none; position: absolute; left: 0; right: 0; top: calc(100% + 2px); max-height: 170px; overflow-y: auto; background: #141414; border: 1px solid #ffb74d; border-radius: 6px; z-index: 9999;"></div>
+                        </div>
+                    </div>
+
+                    <!-- TÉCNICO / TALLER (OBLIGATORIO) -->
+                    <div style="border-top: 1px dashed #333; padding-top: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                            <label style="color: #ffb74d; font-size: 0.85rem; font-weight: bold;">Técnico / Taller (Obligatorio):</label>
+                            <button type="button" id="btn-toggle-nuevo-tec" onclick="appStock.toggleNuevoTecnicoEnvio()"
+                                style="background: rgba(66,165,245,0.15); color: #90caf9; border: 1px solid #42a5f5; padding: 4px 10px; border-radius: 5px; cursor: pointer; font-size: 0.76rem; font-weight: bold;">
+                                ${mostrarNuevoPorDefecto ? '📋 Elegir de la lista' : '➕ Nuevo Taller / Técnico'}
+                            </button>
+                        </div>
+
+                        <div id="bloque-select-tecnico" style="display: ${mostrarNuevoPorDefecto ? 'none' : 'block'};">
+                            <select id="envio-tecnico-select" style="width: 100%; padding: 9px 11px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
+                                ${opcionesTec}
+                            </select>
+                        </div>
+
+                        <div id="bloque-nuevo-tecnico" style="display: ${mostrarNuevoPorDefecto ? 'grid' : 'none'}; grid-template-columns: 1fr; gap: 10px; background: #121212; border: 1px solid #2c2c2c; padding: 12px; border-radius: 8px; margin-top: 6px;">
+                            <div>
+                                <label style="display:block; color:#aaa; font-size:0.78rem; margin-bottom:3px;">TALLER / TÉCNICO *</label>
+                                <input type="text" id="envio-nuevo-nombre" placeholder="Ej. Taller Eléctrico Norte / Juan Pérez" style="width:100%; padding:8px; background:#1c1c1c; border:1px solid #444; color:#fff; border-radius:6px; box-sizing:border-box;">
+                            </div>
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                                <div>
+                                    <label style="display:block; color:#aaa; font-size:0.78rem; margin-bottom:3px;">PLAZA / CIUDAD *</label>
+                                    <input type="text" id="envio-nuevo-plaza" placeholder="Ej. Tijuana, B.C." style="width:100%; padding:8px; background:#1c1c1c; border:1px solid #444; color:#fff; border-radius:6px; box-sizing:border-box;">
+                                </div>
+                                <div>
+                                    <label style="display:block; color:#aaa; font-size:0.78rem; margin-bottom:3px;">TELÉFONO TALLER/TEC *</label>
+                                    <input type="text" id="envio-nuevo-telefono" placeholder="Ej. 6641234567" style="width:100%; padding:8px; background:#1c1c1c; border:1px solid #444; color:#fff; border-radius:6px; box-sizing:border-box;">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- BOTONES -->
+                    <div style="display: flex; gap: 10px; margin-top: 8px;">
+                        <button type="button" onclick="document.getElementById('modal-envio-salidas').remove()"
+                            style="flex: 1; padding: 10px; background: #2b2b2b; color: #fff; border: 1px solid #444; border-radius: 6px; cursor: pointer; font-weight: bold;">
+                            Cancelar
+                        </button>
+                        <button type="button" id="btn-confirmar-envio-salidas" onclick="appStock.confirmarEnvioASalidas()"
+                            style="flex: 1.4; padding: 10px; background: #00c853; color: #000; border: none; border-radius: 6px; cursor: pointer; font-weight: bold;">
+                            💾 Guardar y Enviar a Salidas
+                        </button>
+                    </div>
+                </div>
+            `;
+        } catch (e) {
+            const body = document.getElementById('envio-modal-body');
+            if (body) body.innerHTML = `<p style="color:#ff5252; text-align:center;">❌ ${e.message}</p>`;
         }
-        btn.innerHTML = "📦 Enviar a Salidas"; btn.disabled = false;
+    }
+
+    mostrarClientesEnvio(filtrar = false) {
+        const input = document.getElementById('envio-cliente-input');
+        const drop = document.getElementById('drop-envio-cliente');
+        if (!input || !drop) return;
+
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        const q = norm(input.value);
+        let lista = ['N/A', ...(this.catalogosEnvio?.clientes || [])];
+
+        if (filtrar && q) {
+            lista = lista.filter(c => norm(c).includes(q));
+        }
+
+        if (lista.length === 0) {
+            drop.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${input.value.trim()}" se usará como cliente nuevo</div>`;
+        } else {
+            drop.innerHTML = lista.map(c => {
+                const enc = encodeURIComponent(c).replace(/'/g, '%27');
+                return `<div onmousedown="event.preventDefault(); document.getElementById('envio-cliente-input').value=decodeURIComponent('${enc}'); document.getElementById('drop-envio-cliente').style.display='none';"
+                    onmouseover="this.style.background='#2a2a2a'; this.style.color='#ffb74d';"
+                    onmouseout="this.style.background='transparent'; this.style.color='#eee';"
+                    style="padding: 7px 10px; cursor: pointer; font-size: 0.84rem; border-bottom: 1px solid #222; color: #eee;">${c}</div>`;
+            }).join('');
+        }
+        drop.style.display = 'block';
+    }
+
+    toggleNuevoTecnicoEnvio() {
+        const bSel = document.getElementById('bloque-select-tecnico');
+        const bNuevo = document.getElementById('bloque-nuevo-tecnico');
+        const btn = document.getElementById('btn-toggle-nuevo-tec');
+        if (!bSel || !bNuevo) return;
+
+        const estaEnNuevo = bNuevo.style.display !== 'none';
+        bNuevo.style.display = estaEnNuevo ? 'none' : 'grid';
+        bSel.style.display = estaEnNuevo ? 'block' : 'none';
+        if (btn) btn.innerText = estaEnNuevo ? '➕ Nuevo Taller / Técnico' : '📋 Elegir de la lista';
+    }
+
+    async confirmarEnvioASalidas() {
+        const bNuevo = document.getElementById('bloque-nuevo-tecnico');
+        const esNuevo = bNuevo && bNuevo.style.display !== 'none';
+
+        const cliente = (document.getElementById('envio-cliente-input')?.value || '').trim() || 'N/A';
+        let tecnico = '';
+        let plaza = '';
+        let telefono = '';
+
+        if (esNuevo) {
+            tecnico = (document.getElementById('envio-nuevo-nombre')?.value || '').trim();
+            plaza = (document.getElementById('envio-nuevo-plaza')?.value || '').trim();
+            telefono = (document.getElementById('envio-nuevo-telefono')?.value || '').trim();
+            if (!tecnico || !plaza || !telefono) {
+                alert('⚠️ Para registrar un nuevo Taller/Técnico debes llenar Nombre, Plaza/Ciudad y Teléfono.');
+                return;
+            }
+        } else {
+            tecnico = (document.getElementById('envio-tecnico-select')?.value || '').trim();
+            if (!tecnico) {
+                alert('⚠️ Debes seleccionar un Taller/Técnico o dar clic en "➕ Nuevo Taller / Técnico".');
+                return;
+            }
+        }
+
+        const btn = document.getElementById('btn-confirmar-envio-salidas');
+        if (btn) { btn.innerText = '⏳ Enviando...'; btn.disabled = true; }
+
+        const urlApi = this.urlAppsScript || 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec';
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+
+        try {
+            const resp = await fetch(urlApi, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'enviar_stock_a_salidas_envio',
+                    ids: this.equiposPendientesEnvio.map(e => e.id),
+                    cliente: cliente,
+                    tecnico: tecnico,
+                    plaza: plaza,
+                    telefono: telefono,
+                    esTecnicoNuevo: esNuevo,
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
+                })
+            });
+            const data = await resp.json();
+
+            if (data.success) {
+                alert('✅ ' + data.mensaje);
+                document.getElementById('modal-envio-salidas')?.remove();
+                if (typeof this.toggleModoSeleccion === 'function') this.toggleModoSeleccion();
+                if (typeof this.cargarDatos === 'function') this.cargarDatos();
+                if (window.appSoporte) window.appSoporte.iniciar();
+            } else {
+                alert('❌ ' + data.error);
+                if (btn) { btn.innerText = '💾 Guardar y Enviar a Salidas'; btn.disabled = false; }
+            }
+        } catch (e) {
+            alert('❌ Error de red al enviar a Salidas.');
+            if (btn) { btn.innerText = '💾 Guardar y Enviar a Salidas'; btn.disabled = false; }
+        }
     }
 
     async cargarDatos() {
