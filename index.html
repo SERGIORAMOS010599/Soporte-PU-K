@@ -114,6 +114,7 @@
                     <tr><td>Cliente</td><td id="det-cliente">---</td></tr>
                     <tr><td>Tipo de servicio</td><td id="det-tipo-servicio" style="text-transform: uppercase; font-weight: bold;">---</td></tr>
                     <tr><td>Estado del Servicio</td><td id="det-servicio">---</td></tr>
+                    <tr><td>Técnico / Taller</td><td id="det-tecnico">---</td></tr>
                     <tr><td>Marca/Mod. Unidad</td><td id="det-marcaModeloUnidad">---</td></tr>
                     <tr><td>Año Unidad</td><td id="det-anio">---</td></tr>
                     <tr><td>Nº Serie Unidad</td><td id="det-numSerie">---</td></tr>
@@ -163,6 +164,9 @@
                         </button>
                         <button class="btn-stock-secundario" onclick="appStockExtras.abrir('sensores')" style="border-color: #00c853; color: #00e676;">
                             📡 SensoresFyT
+                        </button>
+                        <button class="btn-stock-secundario" onclick="appStockExtras.abrir('envios')" style="border-color: #ba68c8; color: #ce93d8;">
+                            🚚 Resumen Envíos
                         </button>
                     </div>
                 </div>
@@ -317,9 +321,9 @@
     </div>
 
     <!-- Carga de Scripts -->
-    <script src="stock.js?v=4"></script>
-    <script src="stock-extras.js?v=2"></script>
-    <script src="soporte.js?v=8"></script>
+    <script src="stock.js?v=5"></script>
+    <script src="stock-extras.js?v=3"></script>
+    <script src="soporte.js?v=9"></script>
     <script src="monitormapon.js?v=2"></script>
     <script src="diagnostico.js?v=2"></script> 
     <script src="satelitales.js?v=2"></script>
