@@ -16,24 +16,31 @@ class ModulosExtraStock {
         this.config = {
             resumen: {
                 titulo: '📊 Resumen de Inventario',
-                subtitulo: 'Stock por marca/modelo, costos y salidas. Las columnas con fórmula se protegen automáticamente.',
+                subtitulo: '...',
                 color: '#ffb74d',
                 filtroCol: 0,
                 filtroLabel: 'Todas las marcas'
             },
             accesorios: {
                 titulo: '🧰 Accesorios y Materiales',
-                subtitulo: 'Usa − / + o escribe una cantidad y presiona Enter para sumar. Activa Seleccionar para editar o eliminar.',
-                color: '#42a5f5',
-                filtroCol: null,
-                filtroLabel: 'Todos los niveles'
+                subtitulo: '...',
+                color: '#90caf9',
+                filtroCol: 0,
+                filtroLabel: 'Todos'
             },
             sensores: {
-                titulo: '📡 Sensores FyT',
-                subtitulo: 'Inventario de sensores de combustible/temperatura, MAC, medidas e IMEI vinculado.',
+                titulo: '📡 SensoresFyT',
+                subtitulo: '...',
                 color: '#00e676',
                 filtroCol: 9,
                 filtroLabel: 'Todos los estados'
+            },
+            envios: {
+                titulo: '🚚 Resumen de Envíos',
+                subtitulo: 'Stock en resguardo por taller/técnico, valor total, días rezagados y envíos del mes anterior.',
+                color: '#ce93d8',
+                filtroCol: 1,
+                filtroLabel: 'Todas las plazas'
             }
         };
     }
@@ -116,6 +123,17 @@ class ModulosExtraStock {
         }
 
         try {
+            if (this.tipoActual === 'envios') {
+            try {
+                await fetch(this.urlAppsScript, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({ accion: 'recalcular_resumen_envios' })
+                });
+            } catch (e) {
+                console.warn('No se pudo recalcular Resumen Envios:', e);
+            }
+        }
             const resp = await fetch(this.urlAppsScript, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
