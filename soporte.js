@@ -282,7 +282,9 @@ class SoporteTecnico {
         if (estadoActualVis === 'INSTALADO' && tieneSensores) {
             this.sincronizarSensoresInstalado(eq);
         }
-
+        if (estadoActualVis === 'INSTALADO' && String(eq.estadoServicio || '').trim().toUpperCase() !== 'INSTALADO') {
+            this.notificarInstalacionCompletada(eq);
+        }
         // Botones dinámicos de plataforma (SCUTI / FOTA / DMP)
         const modeloUpper = `${eq.marca || ''} ${eq.modelo || ''}`.toUpperCase();
         let plataforma = null;
@@ -397,7 +399,27 @@ class SoporteTecnico {
             console.warn('No se pudo sincronizar estado de sensores:', e);
         }
     }
-
+    async notificarInstalacionCompletada(eq) {
+        if (!eq) return;
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+        try {
+            await fetch(this.urls.principal, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'marcar_instalacion_completada',
+                    idEquipo: eq.id,
+                    imeiEquipo: eq.imei,
+                    unidad: eq.unidadVisible || eq.unidad,
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
+                })
+            });
+            eq.estadoServicio = 'INSTALADO';
+        } catch (e) {
+            console.warn('No se pudo actualizar INSTALACION COMPLETADA:', e);
+        }
+    }
     obtenerOpcionesColumna(campo, campoVisible = null, extrasBase = []) {
         const ignorar = new Set(['', 'N/A', 'S/N', 'SIN MARCA', 'SIN MODELO', 'SIN CLIENTE', 'PENDIENTE DE ASIGNAR']);
         const mapaUnicos = new Map();
@@ -668,6 +690,9 @@ class SoporteTecnico {
             }
 
             Object.assign(this.equipoSeleccionado, updates);
+            if (String(updates.estadoServicio || '').trim().toUpperCase() === 'INSTALADO') {
+                this.notificarInstalacionCompletada(this.equipoSeleccionado);
+            }
             if (window.appLogin && this.equipoSeleccionado) {
                 const eq = this.equipoSeleccionado;
                 window.appLogin.registrarEventoAuditoria(
