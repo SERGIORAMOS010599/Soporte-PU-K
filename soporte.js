@@ -255,8 +255,11 @@ class SoporteTecnico {
 
         document.getElementById('det-titulo-contenedor').innerHTML = `
             <h1 class="titulo-detalles" id="det-titulo">${eq.unidadVisible || eq.unidad}</h1>
-            <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()" title="Editar equipo">✏️</span>
-            <span class="icono-editar" onclick="appSoporte.eliminarEquipoDefinitivo()" title="Eliminar equipo definitivamente" style="border-color: rgba(255, 82, 82, 0.45); color: #ff5252;">🗑️</span>
+            <div style="display: inline-flex; align-items: center; gap: 6px; margin-left: 4px;">
+                <span class="icono-editar" onclick="appSoporte.activarEdicionGeneral()" title="Editar equipo" style="margin: 0;">✏️</span>
+                <span class="icono-editar" onclick="appSoporte.eliminarEquipoDefinitivo()" title="Eliminar equipo definitivamente" style="margin: 0; border-color: rgba(255, 82, 82, 0.45); color: #ff5252;">🗑️</span>
+                <span class="icono-editar" onclick="appSoporte.devolverAStock()" title="Devolver a Stock" style="margin: 0; border-color: rgba(251, 192, 45, 0.5); color: #fbc02d;">📦</span>
+            </div>
         `;
         document.getElementById('det-id').innerText = eq.id;
         document.getElementById('det-linea').innerText = eq.linea;
