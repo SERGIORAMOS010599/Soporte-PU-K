@@ -902,6 +902,216 @@ class SoporteTecnico {
         }
 
         this.hablarPUK(`¡Hola! Soy PU-K. Dime qué necesitas hacer con este <b>${eq.marca} ${eq.modelo}</b> y te armaré el comando.`, "normal");
+        // Botón para cargar .profile (solo equipos Suntech)
+        const esSuntech = `${eq.marca || ''} ${eq.modelo || ''}`.toUpperCase().includes('SUNTECH') || /ST\s*-?\s*\d/i.test(eq.modelo || '');
+        let cajaProfile = document.getElementById('contenedor-profile-suntech');
+
+        if (esSuntech && inputBuscador) {
+            if (!cajaProfile) {
+                cajaProfile = document.createElement('div');
+                cajaProfile.id = 'contenedor-profile-suntech';
+                cajaProfile.style.cssText = 'margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;';
+                inputBuscador.parentNode.insertBefore(cajaProfile, inputBuscador.nextSibling);
+            }
+            cajaProfile.style.display = 'flex';
+            cajaProfile.innerHTML = `
+                <input type="file" id="input-profile-suntech" accept=".profile,.txt,.cfg,.xml" style="display: none;" onchange="appSoporte.cargarArchivoProfileSuntech(this)">
+                <button type="button" onclick="document.getElementById('input-profile-suntech').click()"
+                    style="background: rgba(255, 183, 77, 0.14); color: #ffb74d; border: 1px solid #ffb74d; border-radius: 6px; padding: 7px 12px; cursor: pointer; font-weight: bold; font-size: 0.8rem;">
+                    📂 Cargar archivo .profile (SMS)
+                </button>
+                <span style="color: #777; font-size: 0.75rem;">ID: <b style="color:#ccc;">${eq.id}</b> | Línea: <b style="color:#ccc;">${eq.linea}</b></span>
+            `;
+        } else if (cajaProfile) {
+            cajaProfile.style.display = 'none';
+        }
+    }
+    cargarArchivoProfileSuntech(inputFile) {
+        const archivo = inputFile?.files?.[0];
+        if (!archivo) return;
+
+        const eq = this.equipoSeleccionado;
+        if (!eq) return;
+
+        const lector = new FileReader();
+        lector.onload = (e) => {
+            const contenido = String(e.target.result || '');
+            const comandos = this.extraerComandosDeProfile(contenido, eq.id);
+            inputFile.value = '';
+
+            if (comandos.length === 0) {
+                // Si el .profile viene en formato estructurado sin comandos directos, ofrecer conversión con PU-K IA
+                this.profileTextoPendiente = contenido;
+                const contenedor = document.getElementById('asistente-interactivo');
+                if (contenedor) {
+                    contenedor.style.display = 'block';
+                    contenedor.innerHTML = `
+                        <div style="background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 12px; text-align: left;">
+                            <div style="color: #ffb74d; font-weight: bold; font-size: 0.85rem; margin-bottom: 6px;">
+                                📄 Archivo "${archivo.name}" leído sin comandos SMS directos
+                            </div>
+                            <p style="color: #aaa; font-size: 0.78rem; margin: 0 0 10px 0;">
+                                Este .profile parece venir en formato de parámetros/XML. Puedes pedirle a PU-K que lo convierta a comandos SMS para el <b>${eq.modelo}</b> (ID: <b>${eq.id}</b>):
+                            </p>
+                            <button type="button" onclick="appSoporte.convertirProfileConIA('${archivo.name.replace(/'/g, '')}')"
+                                style="background: #ffb74d; color: #111; border: none; padding: 7px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.8rem;">
+                                🐶 Convertir con PU-K IA
+                            </button>
+                        </div>
+                    `;
+                }
+                return;
+            }
+
+            this.comandosProfileActual = comandos.map(cmd => ({ comando: cmd, enviado: false }));
+            this.renderizarListaComandosProfile(archivo.name);
+            this.hablarPUK(`¡Listo! Extraje <b>${comandos.length} comando(s) SMS</b> de <b>${archivo.name}</b> con el ID <b>${eq.id}</b> ya inyectado. Haz clic en cada uno o usa <b>Enviar siguiente</b>.`, 'exito');
+        };
+        lector.readAsText(archivo);
+    }
+
+    extraerComandosDeProfile(contenido, idEquipo) {
+        const idLimpio = String(idEquipo || '').trim();
+        const lineas = contenido.replace(/\r/g, '\n').split('\n');
+        const comandos = [];
+        const vistos = new Set();
+
+        // Prefijos estándar de Suntech (Universal ST4xxx/ST8xxx y generaciones ST3xx/ST6xx/SA200)
+        const regexSuntech = /\b((?:ST\d{3}|SA\d{3}|CMD|NTW|RPT|EVT|SVC|GSM|SYS|DEV|ADP|MBV|PRS|MNT|RES|REQ|ACK|EMG|ALT|STT|ALV|NPT|GEO|CAN|FMS|OBD|BLE|RFID|ONE|TEM|FUE|IO|IN|OUT|PWR|GPS|GPRS|SERVER|APN|PING)[A-Z0-9,_]*;[^<\n\r"']+)/i;
+
+        lineas.forEach(lineaRaw => {
+            const linea = lineaRaw.trim();
+            if (!linea || linea.startsWith('#') || linea.startsWith('//')) return;
+
+            const match = linea.match(regexSuntech);
+            if (!match) return;
+
+            let cmd = match[1].trim();
+            const partes = cmd.split(';');
+
+            // En Suntech, el 2do segmento (índice 1) suele ser el ID del equipo (ej. NTW,PRG;000000000;... o ST300NTW;000000000;...)
+            if (partes.length >= 3 && idLimpio && idLimpio !== 'N/A') {
+                const segId = partes[1].trim();
+                if (/^(\d{4,15}|\{ID\}|ID|0+|X+)$/i.test(segId) || segId === '') {
+                    partes[1] = idLimpio;
+                    cmd = partes.join(';');
+                }
+            }
+
+            if (!vistos.has(cmd)) {
+                vistos.add(cmd);
+                comandos.push(cmd);
+            }
+        });
+
+        return comandos;
+    }
+
+    renderizarListaComandosProfile(nombreArchivo = 'archivo.profile') {
+        const contenedor = document.getElementById('asistente-interactivo');
+        if (!contenedor) return;
+
+        const lista = this.comandosProfileActual || [];
+        const enviados = lista.filter(x => x.enviado).length;
+
+        const itemsHTML = lista.map((item, i) => {
+            const cmdEnc = encodeURIComponent(item.comando).replace(/'/g, '%27');
+            return `
+                <div id="profile-cmd-row-${i}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-bottom: 1px solid #262626; background: ${item.enviado ? 'rgba(0, 230, 118, 0.06)' : 'transparent'};">
+                    <div style="display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1;">
+                        <span style="color: #888; font-size: 0.72rem; font-weight: bold; margin-top: 2px;">${i + 1}.</span>
+                        <code style="color: ${item.enviado ? '#81c784' : '#ffb74d'}; font-size: 0.76rem; word-break: break-all; line-height: 1.35;">${item.comando}</code>
+                    </div>
+                    <button type="button" id="btn-profile-sms-${i}" onclick="appSoporte.enviarComandoProfile(${i}, '${cmdEnc}')"
+                        style="flex-shrink: 0; padding: 4px 9px; border-radius: 5px; cursor: pointer; font-size: 0.72rem; font-weight: bold; border: 1px solid ${item.enviado ? '#00e676' : '#ffb74d'}; background: ${item.enviado ? 'rgba(0,230,118,0.15)' : 'rgba(255,183,77,0.15)'}; color: ${item.enviado ? '#00e676' : '#ffb74d'};">
+                        ${item.enviado ? '✅ Enviado' : '📩 SMS'}
+                    </button>
+                </div>
+            `;
+        }).join('');
+
+        contenedor.style.display = 'block';
+        contenedor.innerHTML = `
+            <div style="background: #141414; border: 1px solid #333; border-radius: 8px; overflow: hidden;">
+                <div style="padding: 9px 12px; background: #1c1c1c; border-bottom: 1px solid #2c2c2c; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <div>
+                        <b style="color: #ffb74d; font-size: 0.82rem;">📄 ${nombreArchivo}</b>
+                        <span id="contador-profile-sms" style="color: #888; font-size: 0.74rem; margin-left: 8px;">(${enviados}/${lista.length} enviados)</span>
+                    </div>
+                    <div style="display: flex; gap: 6px;">
+                        <button type="button" onclick="appSoporte.copiarComandosProfile()"
+                            style="background: #2a2a2a; color: #ddd; border: 1px solid #444; border-radius: 5px; padding: 4px 9px; cursor: pointer; font-size: 0.72rem;">
+                            📋 Copiar todos
+                        </button>
+                        <button type="button" id="btn-profile-siguiente" onclick="appSoporte.enviarSiguienteComandoProfile()"
+                            style="background: #ff9800; color: #111; border: none; border-radius: 5px; padding: 4px 10px; cursor: pointer; font-size: 0.72rem; font-weight: bold;">
+                            ▶ Enviar siguiente
+                        </button>
+                    </div>
+                </div>
+                <div style="max-height: 260px; overflow-y: auto;">
+                    ${itemsHTML}
+                </div>
+            </div>
+        `;
+    }
+
+    enviarComandoProfile(indice, cmdCodificado) {
+        const item = this.comandosProfileActual?.[indice];
+        if (!item) return;
+
+        item.enviado = true;
+
+        const btn = document.getElementById(`btn-profile-sms-${indice}`);
+        if (btn) {
+            btn.innerText = '✅ Enviado';
+            btn.style.borderColor = '#00e676';
+            btn.style.background = 'rgba(0, 230, 118, 0.15)';
+            btn.style.color = '#00e676';
+        }
+        const row = document.getElementById(`profile-cmd-row-${indice}`);
+        if (row) row.style.background = 'rgba(0, 230, 118, 0.06)';
+
+        const total = this.comandosProfileActual.length;
+        const enviados = this.comandosProfileActual.filter(x => x.enviado).length;
+        const cont = document.getElementById('contador-profile-sms');
+        if (cont) cont.innerText = `(${enviados}/${total} enviados)`;
+
+        const btnSig = document.getElementById('btn-profile-siguiente');
+        if (btnSig && enviados >= total) {
+            btnSig.innerText = '✅ Completado';
+            btnSig.style.background = '#00c853';
+            btnSig.style.color = '#fff';
+        }
+
+        this.enviarComandoDirectoSMS(cmdCodificado);
+    }
+
+    enviarSiguienteComandoProfile() {
+        const idx = (this.comandosProfileActual || []).findIndex(x => !x.enviado);
+        if (idx === -1) {
+            alert('✅ Ya se abrieron todos los comandos SMS del archivo .profile.');
+            return;
+        }
+        const cmdEnc = encodeURIComponent(this.comandosProfileActual[idx].comando).replace(/'/g, '%27');
+        this.enviarComandoProfile(idx, cmdEnc);
+    }
+
+    copiarComandosProfile() {
+        const texto = (this.comandosProfileActual || []).map(x => x.comando).join('\n');
+        if (!texto) return;
+        navigator.clipboard.writeText(texto).then(() => {
+            alert(`📋 Se copiaron ${this.comandosProfileActual.length} comando(s) al portapapeles.`);
+        });
+    }
+
+    convertirProfileConIA(nombreArchivo) {
+        const eq = this.equipoSeleccionado;
+        if (!eq || !this.profileTextoPendiente) return;
+
+        const extracto = this.profileTextoPendiente.slice(0, 12000);
+        const prompt = `El técnico subió el archivo "${nombreArchivo}" de SyncTrack para un equipo Suntech Marca: ${eq.marca}, Modelo: ${eq.modelo}, ID: ${eq.id}. Convierte ÚNICAMENTE los parámetros configurados en comandos SMS exactos listos para enviar (reemplazando el ID por ${eq.id}) en una lista numerada. REGLA DE FORMATO: Envuelve cada comando exactamente así: [SMS:comando_exacto].\n\nCONTENIDO DEL ARCHIVO:\n${extracto}`;
+        this.consultarCerebroPUK(prompt);
     }
 
     hablarPUK(mensaje, estado = 'normal') {
