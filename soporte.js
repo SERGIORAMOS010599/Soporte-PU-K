@@ -894,7 +894,13 @@ class SoporteTecnico {
                     const pregunta = inputBuscador.value.trim();
                     if (pregunta !== '') {
                         const promptOculto = `El técnico solicita: "${pregunta}". NOTA INTERNA: El equipo en pantalla es Marca: ${eq.marca}, Modelo: ${eq.modelo}, ID: ${eq.id}. Usa esta información para armar el comando correcto en base a tus manuales y reemplaza el {ID}. REGLA DE FORMATO: Cada comando SMS listo para enviar que incluyas en tu respuesta debes envolverlo estrictamente así: [SMS:comando_exacto] (sin espacio extra después de los dos puntos a menos que el comando del manual lleve espacios al inicio, como Teltonika o Ruptela, y sin comillas ni acentos invertidos adentro).`;
-                        this.consultarCerebroPUK(promptOculto);
+                        this.consultarCerebroPUK(promptOculto, {
+                            preguntaOriginal: pregunta,
+                            marca: eq.marca,
+                            modelo: eq.modelo,
+                            idEquipo: eq.id,
+                            linea: eq.linea
+                        });
                         inputBuscador.value = '';
                     }
                 }
@@ -1111,7 +1117,7 @@ class SoporteTecnico {
 
         const extracto = this.profileTextoPendiente.slice(0, 12000);
         const prompt = `El técnico subió el archivo "${nombreArchivo}" de SyncTrack para un equipo Suntech Marca: ${eq.marca}, Modelo: ${eq.modelo}, ID: ${eq.id}. Convierte ÚNICAMENTE los parámetros configurados en comandos SMS exactos listos para enviar (reemplazando el ID por ${eq.id}) en una lista numerada. REGLA DE FORMATO: Envuelve cada comando exactamente así: [SMS:comando_exacto].\n\nCONTENIDO DEL ARCHIVO:\n${extracto}`;
-        this.consultarCerebroPUK(prompt);
+        this.consultarCerebroPUK(prompt, { noAprender: true });
     }
 
     hablarPUK(mensaje, estado = 'normal') {
@@ -1145,10 +1151,10 @@ class SoporteTecnico {
         `;
     }
 
-    async consultarCerebroPUK(pregunta) {
+    async consultarCerebroPUK(pregunta, meta = null) {
         if (window.appLogin) {
             const eq = this.equipoSeleccionado || {};
-            const resumenPedido = String(pregunta || '')
+            const resumenPedido = String(meta?.preguntaOriginal || pregunta || '')
                 .replace(/El técnico solicita:\s*"?/i, '')
                 .split('"')[0]
                 .trim()
@@ -1160,24 +1166,40 @@ class SoporteTecnico {
                 `Solicitó a PU-K (${eq.marca || ''} ${eq.modelo || ''}): "${resumenPedido}"`
             );
         }
-        this.hablarPUK("Revisando mis manuales técnicos... Dame unos segundos 🐕", "pensando");
+        this.hablarPUK("Revisando mi memoria y manuales técnicos... Dame un momento 🐕", "pensando");
+
+        const payload = { mensaje: pregunta };
+        if (meta && typeof meta === 'object') {
+            if (meta.preguntaOriginal) payload.preguntaOriginal = meta.preguntaOriginal;
+            if (meta.marca) payload.marca = meta.marca;
+            if (meta.modelo) payload.modelo = meta.modelo;
+            if (meta.idEquipo) payload.idEquipo = meta.idEquipo;
+            if (meta.linea) payload.linea = meta.linea;
+            if (meta.noAprender) payload.noAprender = true;
+        }
 
         try {
             const peticion = await fetch(this.urls.principal, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                body: JSON.stringify({ mensaje: pregunta })
+                body: JSON.stringify(payload)
             });
             const respuesta = await peticion.json();
 
             if (respuesta.success) {
-                const textoHTML = respuesta.respuesta
+                let textoHTML = respuesta.respuesta
                     .replace(/`?\[SMS:([^\]]+)\]`?/g, (match, comando) => {
                         const cmdCodificado = encodeURIComponent(comando).replace(/'/g, "%27");
                         return `<a href="javascript:void(0)" onclick="appSoporte.enviarComandoDirectoSMS('${cmdCodificado}')" title="Clic para abrir en Mensajes SMS" style="display: inline-block; margin: 4px 2px; padding: 5px 10px; background: rgba(255, 183, 77, 0.15); border: 1px solid #ffb74d; border-radius: 6px; color: #ffb74d; font-family: monospace; font-weight: bold; text-decoration: none; cursor: pointer;">📩 ${comando}</a>`;
                     })
                     .replace(/\n/g, '<br>')
                     .replace(/\*\*(.*?)\*\*/g, '<b style="color:#fff;">$1</b>');
+
+                if (respuesta.origen === 'CEREBRO') {
+                    textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#81c784;">⚡ Respondido desde la memoria aprobada de PU-K</div>`;
+                } else if (respuesta.origen === 'IA' && respuesta.pendienteAprobacion) {
+                    textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#90caf9;">🧠 Respuesta nueva de Gemini (pendiente de aprobación por Admin Supremo)</div>`;
+                }
 
                 this.hablarPUK(textoHTML, "exito");
             } else {
