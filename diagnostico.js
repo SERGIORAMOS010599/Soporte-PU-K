@@ -926,6 +926,14 @@ class DiagnosticoEnVivo {
             </div>
         `;
         document.body.insertAdjacentHTML('beforeend', modalHTML);
+        if (window.appLogin) {
+            window.appLogin.registrarEventoAuditoria(
+                'Diagnóstico',
+                'ABRIR_SEGUIMIENTO_CLIENTE',
+                clienteFiltro,
+                `Abrió seguimiento de ${clienteFiltro} (${equiposAFiltrar.length} unidad(es) en falla)`
+            );
+        }
     }
 
     construirRegistroSeguimiento(idx) {
