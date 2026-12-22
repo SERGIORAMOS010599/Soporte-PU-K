@@ -2,6 +2,7 @@
 
 class ChatFlotantePUK {
     constructor() {
+        this.inyectarEstilosChat();
         this.urlAppsScript = 'https://script.google.com/macros/s/AKfycbxechSb9x2TtDrI_E8egBEkGjZOOFGMXNl5UiBjB9s8n_hJwH6qGHe5aEMMENaEO39H/exec';
         this.adjuntosPUK = [];
         this.correoPendiente = null;
@@ -14,7 +15,32 @@ class ChatFlotantePUK {
         this.inicializarDragAndDrop();
         this.inicializarHistorial();
     }
-
+    inyectarEstilosChat() {
+        if (document.getElementById('puk-chat-estilos-fix')) return;
+        const style = document.createElement('style');
+        style.id = 'puk-chat-estilos-fix';
+        style.textContent = `
+            #puk-mensajes {
+                overflow-x: hidden !important;
+            }
+            #puk-mensajes .puk-mensaje {
+                box-sizing: border-box !important;
+                min-width: 0 !important;
+                overflow-wrap: break-word !important;
+            }
+            #puk-mensajes .puk-mensaje code {
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                white-space: pre-wrap !important;
+                overflow-wrap: anywhere !important;
+                word-break: break-word !important;
+                font-family: monospace !important;
+                font-size: 0.78rem !important;
+                line-height: 1.4 !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
     escaparHTML(str) {
         return String(str || '')
             .replace(/&/g, '&amp;')
