@@ -252,7 +252,7 @@ class ChatFlotantePUK {
                     base64: base64Puro
                 });
                 if (preview && texto) {
-                    texto.innerText = `📎 ${this.adjuntosPUK.length} archivo(s):${this.adjuntosPUK.map(a => a.nombre).join(', ')}`;
+                    texto.innerText = `📎 ${this.adjuntosPUK.length} archivo(s): ${this.adjuntosPUK.map(a => a.nombre).join(', ')}`;
                     preview.style.display = 'flex';
                 }
             };
@@ -397,4 +397,196 @@ class ChatFlotantePUK {
                     };
                 } else {
                     if (respuesta.origen === 'CEREBRO') {
-                        textoHTML += `<div
+                        textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#81c784;">⚡ Respondido desde la memoria aprobada de PU-K</div>`;
+                    } else if (respuesta.origen === 'IA' && respuesta.pendienteAprobacion) {
+                        textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#90caf9;">🧠 Respuesta nueva de Gemini (pendiente de aprobación por Admin Supremo)</div>`;
+                    }
+
+                    let barraAcciones = '';
+                    let metaReporte = null;
+                    if (respuesta.textoCopiable || (respuesta.datosExcel && respuesta.datosExcel.length > 0)) {
+                        const repId = 'rep-' + Date.now() + '-' + (++this.contadorMensajes);
+                        const reporte = {
+                            textoCopiable: respuesta.textoCopiable || '',
+                            datosExcel: respuesta.datosExcel || [],
+                            nombreExcel: respuesta.nombreExcel || 'Reporte_Satelitales_PUK'
+                        };
+                        this.cacheReportes[repId] = reporte;
+                        metaReporte = { repId: repId, reporte: reporte };
+
+                        const btnCopiar = respuesta.textoCopiable
+                            ? `<button onclick="appPukChat.copiarListadoPUK('${repId}', this)" style="flex: 1; background: #263238; color: #90caf9; border: 1px solid #42a5f5; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: bold;">📋 Copiar listado</button>`
+                            : '';
+                        const btnExcel = (respuesta.datosExcel && respuesta.datosExcel.length > 0)
+                            ? `<button onclick="appPukChat.descargarExcelPUK('${repId}')" style="flex: 1; background: #1b5e20; color: #fff; border: 1px solid #4caf50; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 0.75rem; font-weight: bold;">📥 Descargar Excel</button>`
+                            : '';
+
+                        barraAcciones = `<div style="display: flex; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #333;">${btnCopiar}${btnExcel}</div>`;
+                    }
+
+                    this.agregarBurbujaChat(textoHTML + barraAcciones, 'puk-ia', { meta: metaReporte });
+                }
+            } else {
+                this.agregarBurbujaChat("¡Grrr! Hubo un error al pensar: " + this.escaparHTML(respuesta.error), 'puk-ia');
+            }
+        } catch (error) {
+            const burbujaPensando = document.getElementById(idPensando);
+            if (burbujaPensando) burbujaPensando.remove();
+            this.agregarBurbujaChat("¡Grrr! No pude conectarme con mi cerebro en la nube.", 'puk-ia');
+            console.error(error);
+        }
+    }
+
+    async copiarListadoPUK(repId, btn) {
+        const rep = this.cacheReportes[repId];
+        if (!rep || !rep.textoCopiable) return;
+        try {
+            await navigator.clipboard.writeText(rep.textoCopiable);
+            if (btn) {
+                const orig = btn.innerText;
+                btn.innerText = '✅ Copiado';
+                setTimeout(() => { btn.innerText = orig; }, 2000);
+            }
+        } catch (e) {
+            alert('No se pudo copiar automáticamente al portapapeles.');
+        }
+    }
+
+    descargarExcelPUK(repId) {
+        const rep = this.cacheReportes[repId];
+        if (!rep || !rep.datosExcel || rep.datosExcel.length === 0) {
+            alert('⚠️ Este reporte ya no tiene datos descargables (si se llenó la caché local, vuelve a consultar el listado).');
+            return;
+        }
+        if (typeof XLSX === 'undefined') {
+            alert('⚠️ La librería XLSX no está cargada.');
+            return;
+        }
+        try {
+            const hoja = XLSX.utils.json_to_sheet(rep.datosExcel);
+            const libro = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(libro, hoja, 'Satelitales');
+            const fecha = new Date().toISOString().slice(0, 10);
+            XLSX.writeFile(libro, `${rep.nombreExcel}_${fecha}.xlsx`);
+        } catch (e) {
+            alert('❌ Error al generar Excel: ' + e.message);
+        }
+    }
+
+    async confirmarEnvioCorreo(btn) {
+        if (!this.correoPendiente) return;
+
+        const inputDest = this.correoPendiente.idInputDest
+            ? document.getElementById(this.correoPendiente.idInputDest)
+            : null;
+        const destinatariosFinal = inputDest ? inputDest.value.trim() : this.correoPendiente.destinatarios;
+
+        if (!destinatariosFinal) {
+            alert('⚠️ Escribe al menos un correo destinatario en el campo "Para:" antes de enviar.');
+            if (inputDest) inputDest.focus();
+            return;
+        }
+
+        const datosAEnviar = { ...this.correoPendiente, destinatarios: destinatariosFinal };
+        this.correoPendiente = null;
+
+        if (inputDest) {
+            inputDest.setAttribute('value', destinatariosFinal);
+            inputDest.setAttribute('readonly', 'readonly');
+        }
+
+        const cajaBotones = btn.parentElement;
+        if (cajaBotones) {
+            cajaBotones.innerHTML = '<span style="color: #ffb74d; font-size: 0.8rem;">⏳ Enviando correo...</span>';
+        }
+
+        const sincronizarTarjeta = () => {
+            if (!datosAEnviar.idMsg) return;
+            const el = document.getElementById(datosAEnviar.idMsg);
+            if (el) this.actualizarMensajeHistorial(datosAEnviar.idMsg, el.innerHTML);
+        };
+
+        try {
+            const peticion = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'enviar_correo_confirmado',
+                    destinatarios: datosAEnviar.destinatarios,
+                    usuarioCorreo: window.appLogin?.obtenerUsuarioActual()?.correo || '',
+                    usuarioNombre: window.appLogin?.obtenerUsuarioActual()?.nombre || '',
+                    asunto: datosAEnviar.asunto,
+                    cuerpo: datosAEnviar.cuerpo,
+                    adjuntos: datosAEnviar.adjuntos
+                })
+            });
+            const respuesta = await peticion.json();
+
+            if (respuesta.success) {
+                if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #00e676; font-weight: bold;">✅ Enviado</span>';
+                sincronizarTarjeta();
+
+                const textoHTML = String(respuesta.mensaje || '')
+                    .replace(/\n/g, '<br>')
+                    .replace(/\*\*(.*?)\*\*/g, '<b style="color:#ffb74d;">$1</b>');
+                this.agregarBurbujaChat(textoHTML, 'puk-ia');
+            } else {
+                if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #ff5252;">❌ Error al enviar</span>';
+                sincronizarTarjeta();
+                this.agregarBurbujaChat("¡Grrr! No se pudo enviar el correo: " + this.escaparHTML(respuesta.error), 'puk-ia');
+            }
+        } catch (error) {
+            if (cajaBotones) cajaBotones.innerHTML = '<span style="color: #ff5252;">❌ Error de red</span>';
+            sincronizarTarjeta();
+            this.agregarBurbujaChat("¡Grrr! Falló la conexión al intentar enviar el correo.", 'puk-ia');
+            console.error(error);
+        }
+    }
+
+    cancelarEnvioCorreo(btn) {
+        const idMsg = this.correoPendiente?.idMsg || null;
+        const idInputDest = this.correoPendiente?.idInputDest || null;
+        this.correoPendiente = null;
+
+        if (idInputDest) {
+            const inputDest = document.getElementById(idInputDest);
+            if (inputDest) inputDest.setAttribute('readonly', 'readonly');
+        }
+
+        const cajaBotones = btn.parentElement;
+        if (cajaBotones) {
+            cajaBotones.innerHTML = '<span style="color: #999; font-style: italic;">❌ Envío cancelado</span>';
+        }
+        if (idMsg) {
+            const el = document.getElementById(idMsg);
+            if (el) this.actualizarMensajeHistorial(idMsg, el.innerHTML);
+        }
+        this.agregarBurbujaChat("Entendido, cancelé el envío. No se mandó ningún correo. 🐾", 'puk-ia');
+    }
+
+    agregarBurbujaChat(texto, clase, opciones = {}) {
+        const contenedor = document.getElementById('puk-mensajes');
+        if (!contenedor) return null;
+
+        const { guardar = true, idForzado = null, meta = null } = opciones;
+        const div = document.createElement('div');
+        div.className = `puk-mensaje ${clase}`;
+        div.innerHTML = texto;
+
+        const idUnico = idForzado || ('msg-' + Date.now() + '-' + (++this.contadorMensajes));
+        div.id = idUnico;
+
+        contenedor.appendChild(div);
+        contenedor.scrollTop = contenedor.scrollHeight;
+
+        if (guardar) {
+            this.guardarMensajeHistorial(idUnico, clase, texto, meta);
+        }
+
+        return idUnico;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    window.appPukChat = new ChatFlotantePUK();
+});
