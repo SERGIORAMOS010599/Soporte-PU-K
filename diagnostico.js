@@ -7,6 +7,7 @@ class DiagnosticoEnVivo {
         this.equiposConFalla = [];
         this.clientesUnicos = [];
         this.diagnosticosGuardados = {};
+        this.seguimientosGuardados = {};
         this.analisisEnProgreso = false;
 
         this.triaje = {
@@ -20,6 +21,7 @@ class DiagnosticoEnVivo {
         this.renderizarEstructura();
         this.activarBuscadorGlobal();
         this.cargarDiagnosticosGuardados();
+        this.cargarSeguimientosGuardados();
     }
 
     normalizarId(valor) {
@@ -225,9 +227,11 @@ class DiagnosticoEnVivo {
                     
                     <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
                         <select id="diag-cliente-filter" onchange="window.appDiagnostico.renderizarTarjetas()" style="background: #222; color: #fff; border: 1px solid #444; padding: 10px 15px; border-radius: 8px; outline: none; cursor: pointer; font-family: inherit; font-size: 0.9rem;">
-                            <option value="TODOS">🏢 Todos los clientes</option>
+                            <option value="TODOS">🏢 Todos los clientes</option>   
                         </select>
-
+                        <button id="btn-seguimiento-cliente" onclick="window.appDiagnostico.abrirModalSeguimientoCliente()" style="display: none; background: #1565c0; color: #fff; border: 1px solid #42a5f5; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; align-items: center; gap: 8px;">
+                            📋 Seguimiento cliente
+                        </button>
                         <button id="btn-descargar-excel-diag" onclick="window.appDiagnostico.descargarExcelFiltrado()" style="background: #2e7d32; color: #fff; border: 1px solid #4caf50; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; display: flex; align-items: center; gap: 8px;">
                             📥 Descargar Excel
                         </button>
@@ -342,18 +346,24 @@ class DiagnosticoEnVivo {
         `;
     }
 
-    actualizarContadorAnalizados() {
+        actualizarContadorAnalizados() {
         const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
         const totalAnalizados = equiposAFiltrar.filter(u => u._diagnosticoRaw && !u._diagnosticoRaw.startsWith('Error')).length;
         const contador = document.getElementById('diag-count-resueltos');
         if (contador) contador.innerText = totalAnalizados;
-    }
+         }
 
-    renderizarTarjetas() {
+        renderizarTarjetas() {
         const contenedor = document.getElementById('contenedor-tarjetas-falla');
         if (!contenedor) return;
 
-        const { equiposAFiltrar } = this.obtenerEquiposFiltradosActuales();
+        const { equiposAFiltrar, clienteFiltro } = this.obtenerEquiposFiltradosActuales();
+
+        const btnSeg = document.getElementById('btn-seguimiento-cliente');
+        if (btnSeg) {
+            const mostrarSeg = clienteFiltro !== 'TODOS' && this.puedeUsarSeguimiento();
+            btnSeg.style.display = mostrarSeg ? 'flex' : 'none';
+        }
 
         document.getElementById('diag-count-total').innerText = equiposAFiltrar.length;
         this.actualizarContadorAnalizados();
@@ -399,7 +409,10 @@ class DiagnosticoEnVivo {
 
             const tarjeta = document.createElement('div');
             tarjeta.style.cssText = `background: #1a1a1a; border-radius: 8px; border: 1px solid #333; overflow: hidden; display: flex; flex-direction: column;`;
-
+            const segUnit = this.seguimientosGuardados[this.normalizarId(unidad._idSerie)];
+            const badgeSeg = (segUnit && segUnit.estatus)
+                ? `<div style="margin-top: 6px; display: inline-block; background: rgba(66,165,245,0.15); color: #90caf9; border: 1px solid #42a5f5; padding: 2px 8px; border-radius: 10px; font-size: 0.72rem; font-weight: bold;">📋 ${segUnit.estatus}</div>`
+                : '';
             tarjeta.innerHTML = `
                 <div style="padding: 12px 15px; background: rgba(255, 255, 255, 0.02); border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center;">
                     <div style="font-weight: bold; color: #fff; font-size: 1.1rem;">${unidad._economico}</div>
@@ -414,6 +427,7 @@ class DiagnosticoEnVivo {
                     <div style="margin-bottom: 5px;"><strong style="color: #ddd;">ID/Serie:</strong> ${unidad._idSerie}</div>
                     <div style="margin-bottom: 10px;"><strong style="color: #ddd;">Último Reporte:</strong> ${unidad._ultimoReporte}</div>
                     <div style="margin-bottom: 15px;"><strong style="color: #ddd;">Línea SMS:</strong> ${linea}</div>
+                    ${badgeSeg}
                     
                     <div style="background: rgba(255,255,255,0.05); padding: 10px; border-radius: 6px; border-left: 3px solid ${datosTriaje.color}; font-size: 0.8rem; line-height: 1.4;">
                         <strong style="color: ${datosTriaje.color};">Pre-Diagnóstico:</strong><br>
@@ -744,6 +758,347 @@ class DiagnosticoEnVivo {
         } catch (e) {
             console.error("Error al exportar Excel:", e);
             alert("Hubo un error al generar el Excel: " + e.message);
+        }
+    }
+    // ==========================================
+    // 6. SEGUIMIENTO DE CLIENTES (TABLA + EVIDENCIA DRIVE)
+    // ==========================================
+    puedeUsarSeguimiento() {
+        const u = window.appLogin?.obtenerUsuarioActual?.();
+        if (!u) return false;
+        const rol = String(u.rol || '').toUpperCase().trim();
+        if (rol === 'SUPER_ADMIN' || rol === 'ADMIN') return true;
+        return Array.isArray(u.permisos) && u.permisos.includes('seguimiento');
+    }
+
+    async cargarSeguimientosGuardados() {
+        try {
+            const resp = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ accion: 'obtener_seguimientos' })
+            });
+            const data = await resp.json();
+            if (data.success && data.seguimientos) {
+                this.seguimientosGuardados = data.seguimientos;
+                if (this.equiposConFalla.length > 0) this.renderizarTarjetas();
+            }
+        } catch (e) {
+            console.warn('No se pudieron cargar los seguimientos guardados:', e);
+        }
+    }
+
+    abrirModalSeguimientoCliente() {
+        if (!this.puedeUsarSeguimiento()) {
+            alert('⛔ No tienes permiso para acceder a Seguimiento cliente.');
+            return;
+        }
+
+        const { equiposAFiltrar, clienteFiltro } = this.obtenerEquiposFiltradosActuales();
+        if (clienteFiltro === 'TODOS') {
+            alert('⚠️ Selecciona primero un cliente específico.');
+            return;
+        }
+
+        const existente = document.getElementById('modal-seguimiento-cliente');
+        if (existente) existente.remove();
+
+        this._unidadesSeguimientoModal = equiposAFiltrar;
+        this._clienteSeguimientoModal = clienteFiltro;
+
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+        const agenteDefault = usuario.nombre || usuario.correo || '';
+        const hoyISO = new Date().toISOString().slice(0, 10);
+
+        const medios = ['', 'WhatsApp', 'Llamada', 'Correo', 'Presencial', 'Otro'];
+        const estatusLista = ['', 'Pendiente', 'Contactado', 'Sin respuesta', 'Unidad sin uso / En taller', 'Cita programada', 'En monitoreo', 'Resuelto'];
+
+        const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+        const filasHTML = equiposAFiltrar.map((u, idx) => {
+            const clave = this.normalizarId(u._idSerie);
+            const seg = this.seguimientosGuardados[clave] || {};
+            const diagTexto = u._diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(u._estado);
+
+            const agenteVal = seg.agenteTecnico || agenteDefault;
+            const fechaSegVal = seg.fechaSeguimiento || hoyISO;
+            const medioVal = seg.medioSeguimiento || '';
+            const estatusVal = seg.estatus || '';
+            const fechaRespVal = seg.fechaRespuesta || '';
+            const comentariosVal = seg.comentariosCliente || '';
+            const fotoVal = seg.fotoEvidencia || '';
+
+            const opMedios = medios.map(m => `<option value="${esc(m)}" ${m === medioVal ? 'selected' : ''}>${m || '-- Elegir --'}</option>`).join('');
+            const opEstatus = estatusLista.map(e => `<option value="${esc(e)}" ${e === estatusVal ? 'selected' : ''}>${e || '-- Elegir --'}</option>`).join('');
+
+            return `
+                <tr id="seg-fila-${idx}" style="border-bottom: 1px solid #2b2b2b; vertical-align: top;">
+                    <td style="padding: 8px; color: #bbb; font-size: 0.78rem; min-width: 120px;">${esc(u._compania)}</td>
+                    <td style="padding: 8px; color: #ffb74d; font-weight: bold; font-size: 0.82rem; min-width: 100px;">${esc(u._economico)}</td>
+                    <td style="padding: 8px; color: #ddd; font-size: 0.78rem; min-width: 110px;">${esc(u._marca)} ${esc(u._modelo)}</td>
+                    <td style="padding: 8px; color: #90caf9; font-family: monospace; font-size: 0.78rem;">${esc(u._idSerie)}</td>
+                    <td style="padding: 8px; color: #ff8a80; font-weight: bold; font-size: 0.75rem;">${esc(u._estado)}</td>
+                    <td style="padding: 8px; color: #aaa; font-size: 0.75rem; min-width: 110px;">${esc(u._ultimoReporte)}</td>
+                    <td style="padding: 8px; color: #aaa; font-size: 0.75rem; min-width: 95px;">${esc(u._fechaAnalisis || 'Al día')}</td>
+                    <td style="padding: 8px; color: #ccc; font-size: 0.75rem; min-width: 210px; max-width: 250px; line-height: 1.35;">${esc(diagTexto)}</td>
+
+                    <td style="padding: 6px; min-width: 130px;">
+                        <input type="text" id="seg-agente-${idx}" value="${esc(agenteVal)}" style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.78rem; box-sizing: border-box;">
+                    </td>
+                    <td style="padding: 6px; min-width: 125px;">
+                        <input type="date" id="seg-fechaseg-${idx}" value="${esc(fechaSegVal)}" style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.76rem; box-sizing: border-box;">
+                    </td>
+                    <td style="padding: 6px; min-width: 120px;">
+                        <select id="seg-medio-${idx}" style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.78rem;">${opMedios}</select>
+                    </td>
+                    <td style="padding: 6px; min-width: 155px;">
+                        <select id="seg-estatus-${idx}" style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.78rem;">${opEstatus}</select>
+                    </td>
+                    <td style="padding: 6px; min-width: 125px;">
+                        <input type="date" id="seg-fecharesp-${idx}" value="${esc(fechaRespVal)}" style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.76rem; box-sizing: border-box;">
+                    </td>
+                    <td style="padding: 6px; min-width: 210px;">
+                        <textarea id="seg-comentarios-${idx}" rows="2" placeholder="Comentarios del cliente..." style="width: 100%; padding: 6px; background: #111; border: 1px solid #444; color: #fff; border-radius: 5px; font-size: 0.78rem; resize: vertical; box-sizing: border-box;">${esc(comentariosVal)}</textarea>
+                    </td>
+                    <td style="padding: 6px; min-width: 135px; text-align: center;">
+                        <input type="hidden" id="seg-foto-url-${idx}" value="${esc(fotoVal)}">
+                        <input type="file" id="seg-foto-file-${idx}" accept="image/*" style="display: none;" onchange="window.appDiagnostico.subirFotoEvidenciaSeguimiento(${idx}, this)">
+                        <button type="button" id="btn-seg-foto-${idx}" onclick="document.getElementById('seg-foto-file-${idx}').click()"
+                            style="background: #2a2a2a; color: #ffb74d; border: 1px solid #ffb74d; padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 0.74rem; font-weight: bold; width: 100%;">
+                            📷 ${fotoVal ? 'Cambiar foto' : 'Subir foto'}
+                        </button>
+                        <div id="seg-foto-link-${idx}" style="margin-top: 5px; font-size: 0.74rem;">
+                            ${fotoVal ? `<a href="${esc(fotoVal)}" target="_blank" style="color: #00e676; text-decoration: none; font-weight: bold;">🖼️ Ver evidencia</a>` : '<span style="color:#666;">Sin foto</span>'}
+                        </div>
+                    </td>
+                    <td style="padding: 6px; text-align: center;">
+                        <button type="button" id="btn-seg-guardar-${idx}" onclick="window.appDiagnostico.guardarSeguimientoFila(${idx})"
+                            style="background: #00c853; color: #000; border: none; padding: 7px 10px; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 0.76rem;">
+                            💾
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        const modalHTML = `
+            <div id="modal-seguimiento-cliente" style="position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 9998; display: flex; justify-content: center; align-items: center; padding: 14px;">
+                <div style="background: #141414; border: 1px solid #42a5f5; border-radius: 12px; width: 98%; max-width: 1600px; height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 15px 50px rgba(0,0,0,0.85);">
+                    <div style="padding: 14px 20px; background: #1c1c1c; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h2 style="margin: 0; color: #90caf9; font-size: 1.2rem;">📋 Seguimiento Cliente: <span style="color: #ffb74d;">${esc(clienteFiltro)}</span></h2>
+                            <small style="color: #888;">${equiposAFiltrar.length} unidad(es) en Diagnóstico en Vivo • El historial se conserva 7 días después de recuperarse.</small>
+                        </div>
+                        <div style="display: flex; gap: 10px; align-items: center;">
+                            <button type="button" id="btn-seg-guardar-todo" onclick="window.appDiagnostico.guardarTodosSeguimientos()"
+                                style="background: #00c853; color: #000; border: none; border-radius: 7px; padding: 9px 15px; cursor: pointer; font-weight: bold; font-size: 0.85rem;">
+                                💾 Guardar todo
+                            </button>
+                            <button type="button" onclick="document.getElementById('modal-seguimiento-cliente').remove()"
+                                style="background: #2b2b2b; color: #fff; border: 1px solid #444; border-radius: 7px; padding: 9px 14px; cursor: pointer; font-weight: bold;">
+                                ✖ Cerrar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style="flex: 1; overflow: auto; padding: 10px;">
+                        <table style="width: 100%; border-collapse: collapse; text-align: left;">
+                            <thead style="position: sticky; top: 0; background: #222; z-index: 5;">
+                                <tr style="color: #ffb74d; font-size: 0.74rem; text-transform: uppercase; border-bottom: 2px solid #333;">
+                                    <th style="padding: 9px 8px;">Compañía</th>
+                                    <th style="padding: 9px 8px;">Económico</th>
+                                    <th style="padding: 9px 8px;">Marca/Modelo</th>
+                                    <th style="padding: 9px 8px;">ID/Serie</th>
+                                    <th style="padding: 9px 8px;">Estado Plat.</th>
+                                    <th style="padding: 9px 8px;">Últ. Reporte</th>
+                                    <th style="padding: 9px 8px;">Fecha Anál.</th>
+                                    <th style="padding: 9px 8px;">Diagnóstico</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Agente Técnico</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Fecha Seg.</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Medio Seg.</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Estatus</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Fecha Resp.</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Comentarios Cliente</th>
+                                    <th style="padding: 9px 8px; color: #90caf9;">Foto Evidencia</th>
+                                    <th style="padding: 9px 8px; text-align: center;">Guardar</th>
+                                </tr>
+                            </thead>
+                            <tbody>${filasHTML}</tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.insertAdjacentHTML('beforeend', modalHTML);
+    }
+
+    construirRegistroSeguimiento(idx) {
+        const u = this._unidadesSeguimientoModal?.[idx];
+        if (!u) return null;
+        return {
+            compania: u._compania,
+            economico: u._economico,
+            marcaModelo: `${u._marca} ${u._modelo}`.trim(),
+            idSerie: u._idSerie,
+            estadoPlataforma: u._estado,
+            ultimoReporte: u._ultimoReporte,
+            fechaAnalisis: u._fechaAnalisis || 'Al día',
+            diagnostico: u._diagnosticoCliente || this.obtenerDiagnosticoClientePorEstado(u._estado),
+            agenteTecnico: document.getElementById(`seg-agente-${idx}`)?.value.trim() || '',
+            fechaSeguimiento: document.getElementById(`seg-fechaseg-${idx}`)?.value || '',
+            medioSeguimiento: document.getElementById(`seg-medio-${idx}`)?.value || '',
+            estatus: document.getElementById(`seg-estatus-${idx}`)?.value || '',
+            fechaRespuesta: document.getElementById(`seg-fecharesp-${idx}`)?.value || '',
+            comentariosCliente: document.getElementById(`seg-comentarios-${idx}`)?.value.trim() || '',
+            fotoEvidencia: document.getElementById(`seg-foto-url-${idx}`)?.value.trim() || ''
+        };
+    }
+
+    async guardarSeguimientoFila(idx, silencioso = false) {
+        const registro = this.construirRegistroSeguimiento(idx);
+        if (!registro) return;
+
+        const btn = document.getElementById(`btn-seg-guardar-${idx}`);
+        if (btn) { btn.innerText = '⏳'; btn.disabled = true; }
+
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+        try {
+            const resp = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'guardar_seguimiento_diagnostico',
+                    cliente: this._clienteSeguimientoModal,
+                    registros: [registro],
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
+                })
+            });
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.error || 'Error guardando seguimiento');
+
+            this.seguimientosGuardados[this.normalizarId(registro.idSerie)] = registro;
+            this.renderizarTarjetas();
+
+            if (btn) {
+                btn.innerText = '✅';
+                setTimeout(() => { btn.innerText = '💾'; btn.disabled = false; }, 1500);
+            }
+        } catch (e) {
+            if (!silencioso) alert('❌ ' + e.message);
+            if (btn) { btn.innerText = '💾'; btn.disabled = false; }
+        }
+    }
+
+    async guardarTodosSeguimientos() {
+        const lista = (this._unidadesSeguimientoModal || [])
+            .map((_, idx) => this.construirRegistroSeguimiento(idx))
+            .filter(Boolean);
+        if (lista.length === 0) return;
+
+        const btn = document.getElementById('btn-seg-guardar-todo');
+        if (btn) { btn.innerText = '⏳ Guardando...'; btn.disabled = true; }
+
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+        try {
+            const resp = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'guardar_seguimiento_diagnostico',
+                    cliente: this._clienteSeguimientoModal,
+                    registros: lista,
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
+                })
+            });
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.error || 'Error guardando lote');
+
+            lista.forEach(reg => {
+                this.seguimientosGuardados[this.normalizarId(reg.idSerie)] = reg;
+            });
+            this.renderizarTarjetas();
+            alert('✅ ' + data.mensaje);
+        } catch (e) {
+            alert('❌ ' + e.message);
+        } finally {
+            if (btn) { btn.innerText = '💾 Guardar todo'; btn.disabled = false; }
+        }
+    }
+
+    comprimirImagenBase64(archivo, maxLado = 1280, calidad = 0.8) {
+        return new Promise((resolve, reject) => {
+            const lector = new FileReader();
+            lector.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxLado || height > maxLado) {
+                        const escala = maxLado / Math.max(width, height);
+                        width = Math.round(width * escala);
+                        height = Math.round(height * escala);
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', calidad);
+                    resolve({ base64: dataUrl.split(',')[1], mimeType: 'image/jpeg' });
+                };
+                img.onerror = reject;
+                img.src = ev.target.result;
+            };
+            lector.onerror = reject;
+            lector.readAsDataURL(archivo);
+        });
+    }
+
+    async subirFotoEvidenciaSeguimiento(idx, inputFile) {
+        const archivo = inputFile?.files?.[0];
+        if (!archivo) return;
+
+        const u = this._unidadesSeguimientoModal?.[idx];
+        if (!u) return;
+
+        const btn = document.getElementById(`btn-seg-foto-${idx}`);
+        const linkDiv = document.getElementById(`seg-foto-link-${idx}`);
+        if (btn) { btn.innerText = '⏳ Subiendo...'; btn.disabled = true; }
+
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
+        try {
+            const { base64, mimeType } = await this.comprimirImagenBase64(archivo);
+            const resp = await fetch(this.urlAppsScript, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({
+                    accion: 'subir_foto_seguimiento',
+                    base64,
+                    mimeType,
+                    idSerie: u._idSerie,
+                    economico: u._economico,
+                    compania: u._compania,
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
+                })
+            });
+            const data = await resp.json();
+            if (!data.success) throw new Error(data.error || 'Error subiendo foto');
+
+            const inputUrl = document.getElementById(`seg-foto-url-${idx}`);
+            if (inputUrl) inputUrl.value = data.url;
+            if (linkDiv) {
+                linkDiv.innerHTML = `<a href="${data.url}" target="_blank" style="color: #00e676; text-decoration: none; font-weight: bold;">🖼️ Ver evidencia</a>`;
+            }
+            if (btn) { btn.innerText = '📷 Cambiar foto'; btn.disabled = false; }
+
+            // Guardar automáticamente la fila con el link nuevo
+            await this.guardarSeguimientoFila(idx, true);
+        } catch (e) {
+            alert('❌ Error al subir foto: ' + e.message);
+            if (btn) { btn.innerText = '📷 Subir foto'; btn.disabled = false; }
+        } finally {
+            inputFile.value = '';
         }
     }
 }
