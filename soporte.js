@@ -317,7 +317,7 @@ class SoporteTecnico {
                 url: 'https://fota.teltonika.lt/devices?root=27623',
                 color: '#ffb74d'
             };
-        } else if (modeloUpper.includes('RUPTELA') || modeloUpper.includes('HCV') || modeloUpper.includes('PRO') || modeloUpper.includes('TRACE')) {
+        } else if (modeloUpper.includes('RUPTELA') || modeloUpper.includes('HCV') || modeloUpper.includes('PRO')) {
             plataforma = {
                 nombreWeb: 'DMP WEB',
                 nombreCmd: 'COMANDO DMP',
