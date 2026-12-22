@@ -763,11 +763,11 @@ class DiagnosticoEnVivo {
     // ==========================================
     // 6. SEGUIMIENTO DE CLIENTES (TABLA + EVIDENCIA DRIVE)
     // ==========================================
-    puedeUsarSeguimiento() {
+   puedeUsarSeguimiento() {
         const u = window.appLogin?.obtenerUsuarioActual?.();
         if (!u) return false;
         const rol = String(u.rol || '').toUpperCase().trim();
-        if (rol === 'SUPER_ADMIN' || rol === 'ADMIN') return true;
+        if (rol === 'SUPER_ADMIN') return true;
         return Array.isArray(u.permisos) && u.permisos.includes('seguimiento');
     }
 
