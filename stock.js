@@ -51,12 +51,67 @@ class ControlInventario {
         const checkboxes = document.querySelectorAll('.check-item');
         checkboxes.forEach(cb => cb.checked = checkboxMaster.checked);
     }
+    esEquipoSatelitalPermitido(marca, modelo) {
+        const norm = (t) => String(t || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[-_]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
 
+        const combinado = `${norm(marca)} ${norm(modelo)}`.trim();
+
+        // Ruptela también usa modelos "Trace" (celulares), no satelitales
+        if (combinado.includes('RUPTELA')) return false;
+
+        // Solo permitidos en Satelitales: SPOT X, TRACE, GEN4, SMARTONE C, SMARTONE C SOLAR, EDGE
+        const patronesPermitidos = [
+            /\bSPOT\s*X\b/,
+            /\bGEN\s*4\b/,
+            /\bSMART\s*ONE\s*C(\s*SOLAR)?\b/,
+            /\bTRACE\b/,
+            /\bEDGE\b/
+        ];
+
+        return patronesPermitidos.some(rx => rx.test(combinado));
+    }
     async enviarSeleccionadosASatelitales() {
-        const checkboxes = document.querySelectorAll('.check-item:checked');
+        const checkboxes = Array.from(document.querySelectorAll('.check-item:checked'));
         if (checkboxes.length === 0) return alert("⚠️ Selecciona al menos un equipo satelital.");
-        const imeisSeleccionados = Array.from(checkboxes).map(cb => cb.value);
-        if (!confirm(`🛰️ ¿Mover ${imeisSeleccionados.length} equipo(s) a la pestaña Satelitales?`)) return;
+
+        const rechazados = [];
+        const validos = [];
+
+        checkboxes.forEach(cb => {
+            const fila = cb.closest('tr');
+            if (!fila) return;
+
+            const marca = (fila.cells[2]?.innerText || '').trim();
+            const modelo = (fila.cells[3]?.innerText || '').trim();
+            const id = (fila.cells[4]?.innerText || '').trim();
+            const imei = (fila.cells[5]?.innerText || '').trim();
+
+            if (!this.esEquipoSatelitalPermitido(marca, modelo)) {
+                rechazados.push(`• ${marca} ${modelo} (ID/IMEI: ${id || imei})`);
+            } else {
+                validos.push({ imei: cb.value, label: `${marca} ${modelo} (${imei})` });
+            }
+        });
+
+        if (rechazados.length > 0) {
+            alert(
+                `❌ Solo se permiten estos modelos en Satelitales:\nSPOT X, TRACE, GEN4, SMARTONE C, SMARTONE C SOLAR y EDGE.\n\n` +
+                `Equipos bloqueados (deben enviarse a Salidas):\n\n${rechazados.join('\n')}`
+            );
+            return;
+        }
+
+        const imeisSeleccionados = validos.map(v => v.imei);
+        const listaVista = validos.slice(0, 6).map(v => `• ${v.label}`).join('\n');
+        const extra = validos.length > 6 ? `\n...y ${validos.length - 6} más.` : '';
+
+        if (!confirm(`🛰️ ¿Mover ${validos.length} equipo(s) a la pestaña SATELITALES?\n\n${listaVista}${extra}`)) return;
 
         const btn = document.getElementById('btn-enviar-satelitales');
         btn.innerText = "⏳ Moviendo..."; btn.disabled = true;
@@ -69,9 +124,9 @@ class ControlInventario {
             const respuesta = await peticion.json();
             if (respuesta.success) {
                 alert(`✅ ¡Éxito! ${respuesta.mensaje}`);
-                this.toggleModoSeleccion(); 
-                this.cargarDatos(); 
-                if (window.appSatelitales) window.appSatelitales.cargarDatos(); 
+                this.toggleModoSeleccion();
+                this.cargarDatos();
+                if (window.appSatelitales) window.appSatelitales.cargarDatos();
             } else alert("❌ Error: " + respuesta.error);
         } catch (error) {
             alert("❌ Falla de red al intentar conectar.");
@@ -86,7 +141,10 @@ class ControlInventario {
             return;
         }
 
-        const marcasSatelitales = ['GLOBALSTAR', 'SPOT', 'IRIDIUM', 'SMARTONE', 'ORBCOMM'];
+        // 1. Bloqueo de satelitales permitidos
+          if (this.esEquipoSatelitalPermitido(marca, modelo)) {
+              motivos.push('Es satelital (debe enviarse con "🛰️ Enviar a Satelitales")');
+          }
         const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
 
         const errores = [];
