@@ -21,7 +21,8 @@ class SistemaLoginPUK {
             { id: 'mover', label: 'Mover Stock / Salidas / Satelitales' },
             { id: 'jasper', label: 'Consultar / Cambiar Jasper' },
             { id: 'masivo', label: 'Reinicio Masivo SMS' },
-            { id: 'correos', label: 'Enviar correos con PU-K' }
+            { id: 'correos', label: 'Enviar correos con PU-K' },
+            { id: 'seguimiento', label: 'Seguimiento cliente (Diagnóstico)' }
         ];
 
         this.instalarInterceptorAuditoria();
@@ -72,14 +73,21 @@ class SistemaLoginPUK {
         }).catch(() => {});
     }
 
+    esAdmin(rolParam = null) {
+        const rol = String(rolParam !== null ? rolParam : (this.usuario?.rol || ''))
+            .toUpperCase()
+            .trim();
+        return rol === 'ADMIN' || rol === 'SUPER_ADMIN';
+    }
+
     iniciar() {
         const guardada = localStorage.getItem(this.storageKey);
         if (guardada) {
             try {
                 this.usuario = JSON.parse(guardada);
 
-                // Validar si expiró por inactividad antes de restaurar sesión (solo no SUPER_ADMIN)
-                if (this.usuario.rol !== 'SUPER_ADMIN') {
+                // Validar si expiró por inactividad antes de restaurar sesión (solo no ADMIN/SUPER_ADMIN)
+                if (!this.esAdmin()) {
                     const ultima = Number(localStorage.getItem(this.activityKey) || 0);
                     if (ultima && (Date.now() - ultima) >= this.inactividadMaxMs) {
                         localStorage.removeItem(this.storageKey);
@@ -105,12 +113,12 @@ class SistemaLoginPUK {
 
     tienePermiso(permiso) {
         if (!this.usuario) return false;
-        if (this.usuario.rol === 'SUPER_ADMIN') return true;
+        if (this.esAdmin()) return true;
         return (this.usuario.permisos || []).includes(permiso);
     }
 
     iniciarControlInactividad() {
-        if (!this.usuario || this.usuario.rol === 'SUPER_ADMIN') return;
+        if (!this.usuario || this.esAdmin()) return;
 
         const actualizarMarca = () => {
             localStorage.setItem(this.activityKey, String(Date.now()));
@@ -127,7 +135,7 @@ class SistemaLoginPUK {
 
         if (this.intervaloInactividad) clearInterval(this.intervaloInactividad);
         this.intervaloInactividad = setInterval(() => {
-            if (!this.usuario || this.usuario.rol === 'SUPER_ADMIN') return;
+            if (!this.usuario || this.esAdmin()) return;
             const ultima = Number(localStorage.getItem(this.activityKey) || Date.now());
             if ((Date.now() - ultima) >= this.inactividadMaxMs) {
                 clearInterval(this.intervaloInactividad);
@@ -219,8 +227,11 @@ class SistemaLoginPUK {
         this.aplicarPermisos();
         this.iniciarControlInactividad();
 
-        if (this.usuario.rol === 'SUPER_ADMIN' && typeof SistemaAuditoriaPUK !== 'undefined' && !window.appAuditoria) {
+        if (this.esAdmin() && typeof SistemaAuditoriaPUK !== 'undefined' && !window.appAuditoria) {
             window.appAuditoria = new SistemaAuditoriaPUK('vista-auditoria');
+        }
+        if (window.appDiagnostico && typeof window.appDiagnostico.renderizarTarjetas === 'function') {
+            window.appDiagnostico.renderizarTarjetas();
         }
     }
 
@@ -228,8 +239,8 @@ class SistemaLoginPUK {
         const navbar = document.querySelector('.navbar-principal');
         if (!navbar || document.getElementById('puk-user-bar')) return;
 
-        // Pestañas exclusivas de SUPER_ADMIN: Auditoría y Usuarios
-        if (this.usuario.rol === 'SUPER_ADMIN') {
+        // Pestañas exclusivas de ADMIN / SUPER_ADMIN: Auditoría y Usuarios
+        if (this.esAdmin()) {
             const menuTabs = document.querySelector('.menu-tabs');
             if (menuTabs && !document.getElementById('tab-btn-auditoria')) {
                 const btnAuditoria = document.createElement('button');
@@ -263,8 +274,8 @@ class SistemaLoginPUK {
 
     aplicarPermisos() {
         if (!this.usuario) return;
-        const esSuper = this.usuario.rol === 'SUPER_ADMIN';
-        const pestanasPermitidas = esSuper
+        const esAdministrador = this.esAdmin();
+        const pestanasPermitidas = esAdministrador
             ? this.catalogoPestanas.map(p => p.id)
             : (this.usuario.pestanas || []);
 
@@ -287,13 +298,13 @@ class SistemaLoginPUK {
         }
 
         this.catalogoPermisos.forEach(p => {
-            const permitido = esSuper || (this.usuario.permisos || []).includes(p.id);
+            const permitido = esAdministrador || (this.usuario.permisos || []).includes(p.id);
             document.body.classList.toggle(`puk-sin-${p.id}`, !permitido);
         });
     }
 
     // ==========================================
-    // PANEL DE GESTIÓN DE USUARIOS (SUPER_ADMIN)
+    // PANEL DE GESTIÓN DE USUARIOS (ADMIN / SUPER_ADMIN)
     // ==========================================
     async abrirGestionUsuarios() {
         let modal = document.getElementById('puk-modal-usuarios');
@@ -339,8 +350,10 @@ class SistemaLoginPUK {
                         <input type="password" id="u-password" placeholder="Contraseña (dejar vacío para no cambiar)">
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                             <select id="u-rol">
+                                <option value="ADMIN">ADMIN</option>
+                                <option value="SAC">SAC</option>
+                                <option value="ATENCION A CLIENTES">ATENCIÓN A CLIENTES</option>
                                 <option value="TECNICO">TÉCNICO</option>
-                                <option value="SUPER_ADMIN">SUPER_ADMIN</option>
                             </select>
                             <select id="u-estado">
                                 <option value="ACTIVO">ACTIVO</option>
@@ -407,14 +420,24 @@ class SistemaLoginPUK {
     cargarEnFormulario(idx) {
         const u = this.usuariosCache[idx];
         if (!u) return;
+        const rolNorm = String(u.rol || 'TECNICO')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .trim();
+        const rolesValidos = ['ADMIN', 'SAC', 'ATENCION A CLIENTES', 'TECNICO'];
+        const rolFinal = rolNorm === 'SUPER_ADMIN'
+            ? 'ADMIN'
+            : (rolesValidos.includes(rolNorm) ? rolNorm : 'TECNICO');
+
         document.getElementById('u-correo').value = u.correo;
         document.getElementById('u-correo').readOnly = true;
         document.getElementById('u-nombre').value = u.nombre;
         document.getElementById('u-password').value = '';
-        document.getElementById('u-rol').value = u.rol;
+        document.getElementById('u-rol').value = rolFinal;
         document.getElementById('u-estado').value = u.estado;
-        document.querySelectorAll('input[name="u-pestana"]').forEach(c => c.checked = u.pestanas.includes(c.value));
-        document.querySelectorAll('input[name="u-permiso"]').forEach(c => c.checked = u.permisos.includes(c.value));
+        document.querySelectorAll('input[name="u-pestana"]').forEach(c => c.checked = (u.pestanas || []).includes(c.value));
+        document.querySelectorAll('input[name="u-permiso"]').forEach(c => c.checked = (u.permisos || []).includes(c.value));
     }
 
     async guardarUsuario() {
