@@ -833,10 +833,8 @@ class DiagnosticoEnVivo {
 
             return `
                 <tr id="seg-fila-${idx}" style="border-bottom: 1px solid #2b2b2b; vertical-align: top;">
-                    <td style="padding: 8px; color: #bbb; font-size: 0.78rem; min-width: 120px;">${esc(u._compania)}</td>
                     <td style="padding: 8px; color: #ffb74d; font-weight: bold; font-size: 0.82rem; min-width: 100px;">${esc(u._economico)}</td>
                     <td style="padding: 8px; color: #ddd; font-size: 0.78rem; min-width: 110px;">${esc(u._marca)} ${esc(u._modelo)}</td>
-                    <td style="padding: 8px; color: #90caf9; font-family: monospace; font-size: 0.78rem;">${esc(u._idSerie)}</td>
                     <td style="padding: 8px; color: #ff8a80; font-weight: bold; font-size: 0.75rem;">${esc(u._estado)}</td>
                     <td style="padding: 8px; color: #aaa; font-size: 0.75rem; min-width: 110px;">${esc(u._ultimoReporte)}</td>
                     <td style="padding: 8px; color: #aaa; font-size: 0.75rem; min-width: 95px;">${esc(u._fechaAnalisis || 'Al día')}</td>
@@ -905,10 +903,8 @@ class DiagnosticoEnVivo {
                         <table style="width: 100%; border-collapse: collapse; text-align: left;">
                             <thead style="position: sticky; top: 0; background: #222; z-index: 5;">
                                 <tr style="color: #ffb74d; font-size: 0.74rem; text-transform: uppercase; border-bottom: 2px solid #333;">
-                                    <th style="padding: 9px 8px;">Compañía</th>
                                     <th style="padding: 9px 8px;">Económico</th>
                                     <th style="padding: 9px 8px;">Marca/Modelo</th>
-                                    <th style="padding: 9px 8px;">ID/Serie</th>
                                     <th style="padding: 9px 8px;">Estado Plat.</th>
                                     <th style="padding: 9px 8px;">Últ. Reporte</th>
                                     <th style="padding: 9px 8px;">Fecha Anál.</th>
