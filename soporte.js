@@ -66,7 +66,7 @@ class SoporteTecnico {
         if (!this.container) return;
         this.container.innerHTML = '<p style="text-align:center; color: #ffb74d; padding: 20px;">Conectando con el Inventario en la nube...</p>';
 
-        const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Salidas')}`;
+        const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Salidas')}&t=${Date.now()}`;
 
         try {
             const respuestaInv = await fetch(urlInventario);
@@ -82,7 +82,12 @@ class SoporteTecnico {
             this.equipos = [];
             jsonInv.table.rows.forEach((row, index) => {
                 if (row && row.c && index > 0) {
-                    const val = (colIndex) => (row.c[colIndex] ? row.c[colIndex].v : '');
+                    const val = (colIndex) => {
+                        const c = row.c[colIndex];
+                        if (!c) return '';
+                        if (c.f !== undefined && c.f !== null) return c.f;
+                        return c.v !== undefined && c.v !== null ? c.v : '';
+                    };
                     const equipo = {
                         marca: val(1) || 'SIN MARCA',
                         modelo: val(2) || 'SIN MODELO',
@@ -105,7 +110,9 @@ class SoporteTecnico {
                         sensor4: val(idxS4) || '',
                         tecnico: idxTecnico !== -1 ? (val(idxTecnico) || '---') : '---'
                     };
-                    if (equipo.id !== 'N/A' && String(equipo.id).trim() !== '') {
+                    const tieneId = equipo.id !== 'N/A' && String(equipo.id).trim() !== '';
+                    const tieneImei = equipo.imei !== 'N/A' && String(equipo.imei).trim() !== '';
+                    if (tieneId || tieneImei) {
                         this.equipos.push(equipo);
                     }
                 }
