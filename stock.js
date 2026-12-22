@@ -141,10 +141,6 @@ class ControlInventario {
             return;
         }
 
-        // 1. Bloqueo de satelitales permitidos
-          if (this.esEquipoSatelitalPermitido(marca, modelo)) {
-              motivos.push('Es satelital (debe enviarse con "🛰️ Enviar a Satelitales")');
-          }
         const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
 
         const errores = [];
@@ -163,8 +159,8 @@ class ControlInventario {
 
             const motivos = [];
 
-            // 1. Bloqueo de satelitales
-            if (marcasSatelitales.some(m => `${marca} ${modelo}`.toUpperCase().includes(m))) {
+            // 1. Bloqueo de satelitales permitidos
+            if (this.esEquipoSatelitalPermitido(marca, modelo)) {
                 motivos.push('Es satelital (debe enviarse con "🛰️ Enviar a Satelitales")');
             }
 
@@ -189,7 +185,8 @@ class ControlInventario {
             if (motivos.length > 0) {
                 errores.push(`• ${marca} ${modelo} (ID: ${id || imei}):\n   - ${motivos.join('\n   - ')}`);
             } else {
-                equiposValidos.push({ id: id || imei, imei, marca, modelo });
+                const idEnvio = (id && id !== 'S/N' && id !== 'N/A') ? id : imei;
+                equiposValidos.push({ id: idEnvio, imei, marca, modelo });
             }
         });
 
