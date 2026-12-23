@@ -1138,9 +1138,9 @@ class SoporteTecnico {
                 comando = "  cpureset";
             } else if (marca.includes("RUPTELA")) {
                 comando = " reset";
-            } else if (marca.includes("CONCOX") || marca.includes("JIMIIOT")) {
-                comando = "REBOOT#";
-            }
+           } else if (marca.includes("CONCOX") || marca.includes("JIMIIOT")) {
+            comando = /JC\s*(261|400|170|171)/.test(modelo) ? "RESET#" : "REBOOT#";
+        }
         } else if (accion === 'configuracion') {
             if (esSuntech) {
                 comando = (protoSuntech === 'UNIVERSAL')
