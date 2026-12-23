@@ -14,6 +14,90 @@ class ControlInventario {
         this.cargarDatos();
     }
 
+    escaparHTML(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    normalizarTexto(t) {
+        return String(t || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    obtenerTiposProgramacion() {
+        const ignorar = new Set([
+            '',
+            'N/A',
+            'S/N',
+            'TIPO DE SERVICIO',
+            'TIPO DE PROGRAMACION',
+            'TIPO PROGRAMACION'
+        ]);
+        const mapa = new Map();
+
+        (this.inventarioGlobal || []).forEach(eq => {
+            const val = String(eq.tipoServicio || '').replace(/\s+/g, ' ').trim();
+            const key = this.normalizarTexto(val);
+            if (!ignorar.has(key) && !mapa.has(key)) {
+                mapa.set(key, val);
+            }
+        });
+
+        return Array.from(mapa.values()).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+    }
+
+    obtenerTipoProgramacionDefault() {
+        const existentes = this.obtenerTiposProgramacion();
+        const matchExacto = existentes.find(v => this.normalizarTexto(v) === 'SIN PROGRAMACION');
+        if (matchExacto) return matchExacto;
+
+        const matchProg = existentes.find(v => this.normalizarTexto(v) === 'SIN PROGRAMAR');
+        if (matchProg) return matchProg;
+
+        return 'SIN PROGRAMACION';
+    }
+
+    construirOpcionesTipoProgramacion(valorActual = '', esAgregar = false) {
+        const opciones = this.obtenerTiposProgramacion();
+        const defVal = this.obtenerTipoProgramacionDefault();
+        const defKey = this.normalizarTexto(defVal);
+
+        if (!opciones.some(op => this.normalizarTexto(op) === defKey)) {
+            opciones.unshift(defVal);
+        }
+
+        const valLimpio = String(valorActual || '').replace(/\s+/g, ' ').trim();
+        const valKey = esAgregar ? defKey : this.normalizarTexto(valLimpio);
+
+        let html = '';
+        let encontro = false;
+
+        if (!esAgregar && !valLimpio) {
+            html += `<option value="" selected>-- Sin asignar --</option>`;
+            encontro = true;
+        }
+
+        opciones.forEach(op => {
+            const esSel = valKey && this.normalizarTexto(op) === valKey;
+            if (esSel) encontro = true;
+            html += `<option value="${this.escaparHTML(op)}" ${esSel ? 'selected' : ''}>${this.escaparHTML(op)}</option>`;
+        });
+
+        if (!esAgregar && valLimpio && !encontro) {
+            html = `<option value="${this.escaparHTML(valLimpio)}" selected>${this.escaparHTML(valLimpio)} (Actual)</option>` + html;
+        }
+
+        return html;
+    }
+
     toggleModoSeleccion() {
         this.modoSeleccion = !this.modoSeleccion;
         const btnActivar = document.getElementById('btn-activar-seleccion');
@@ -51,6 +135,7 @@ class ControlInventario {
         const checkboxes = document.querySelectorAll('.check-item');
         checkboxes.forEach(cb => cb.checked = checkboxMaster.checked);
     }
+
     esEquipoSatelitalPermitido(marca, modelo) {
         const norm = (t) => String(t || '')
             .normalize('NFD')
@@ -76,6 +161,7 @@ class ControlInventario {
 
         return patronesPermitidos.some(rx => rx.test(combinado));
     }
+
     async enviarSeleccionadosASatelitales() {
         const checkboxes = Array.from(document.querySelectorAll('.check-item:checked'));
         if (checkboxes.length === 0) return alert("⚠️ Selecciona al menos un equipo satelital.");
@@ -176,10 +262,17 @@ class ControlInventario {
                 motivos.push('ICCID vacío, en N/A o sin 19 dígitos numéricos');
             }
 
-            // 3. Validar Tipo de Servicio
+            // 3. Validar Tipo de Programación / Servicio
             const tipoNorm = norm(tipoServ);
-            if (!tipoNorm || tipoNorm === 'N/A' || tipoNorm.includes('SIN PROGRAMAR') || tipoNorm.includes('SIN PRORGAMAR')) {
-                motivos.push('Tipo de servicio vacío o "SIN PROGRAMAR"');
+            if (
+                !tipoNorm ||
+                tipoNorm === 'N/A' ||
+                tipoNorm.includes('SIN PROGRAMAR') ||
+                tipoNorm.includes('SIN PRORGAMAR') ||
+                tipoNorm.includes('SIN PROGRAMACION') ||
+                tipoNorm.includes('SIN PRGRAMACION')
+            ) {
+                motivos.push('Tipo de programación/servicio vacío o sin programar');
             }
 
             if (motivos.length > 0) {
@@ -338,14 +431,14 @@ class ControlInventario {
         }
 
         if (lista.length === 0) {
-            drop.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${input.value.trim()}" se usará como cliente nuevo</div>`;
+            drop.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${this.escaparHTML(input.value.trim())}" se usará como cliente nuevo</div>`;
         } else {
             drop.innerHTML = lista.map(c => {
                 const enc = encodeURIComponent(c).replace(/'/g, '%27');
                 return `<div onmousedown="event.preventDefault(); document.getElementById('envio-cliente-input').value=decodeURIComponent('${enc}'); document.getElementById('drop-envio-cliente').style.display='none';"
                     onmouseover="this.style.background='#2a2a2a'; this.style.color='#ffb74d';"
                     onmouseout="this.style.background='transparent'; this.style.color='#eee';"
-                    style="padding: 7px 10px; cursor: pointer; font-size: 0.84rem; border-bottom: 1px solid #222; color: #eee;">${c}</div>`;
+                    style="padding: 7px 10px; cursor: pointer; font-size: 0.84rem; border-bottom: 1px solid #222; color: #eee;">${this.escaparHTML(c)}</div>`;
             }).join('');
         }
         drop.style.display = 'block';
@@ -432,12 +525,18 @@ class ControlInventario {
         if (!this.tbody) return;
         this.tbody.innerHTML = '<tr><td colspan="14" style="text-align:center; padding: 40px; color:#ffb74d; font-size:1.2rem;">⏳ Conectando con Google Sheets y descargando inventario... 📡</td></tr>';
         
-        const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Stock')}`;
+        const urlInventario = `https://docs.google.com/spreadsheets/d/${this.sheetId}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent('Stock')}&t=${Date.now()}`;
         
         try {
             const respuestaInv = await fetch(urlInventario);
             const textInv = await respuestaInv.text();
             const jsonInv = JSON.parse(textInv.substring(47).slice(0, -2));
+
+            const valCelda = (c) => {
+                if (!c) return '';
+                if (c.f !== undefined && c.f !== null) return c.f;
+                return c.v !== undefined && c.v !== null ? c.v : '';
+            };
             
             this.inventarioGlobal = [];
             jsonInv.table.rows.forEach((row) => {
@@ -453,7 +552,7 @@ class ControlInventario {
                         compania: row.c[7] ? row.c[7].v : '',
                         estado: row.c[8] ? row.c[8].v : 'SIN ESTADO',
                         ubicacion: row.c[9] ? row.c[9].v : 'NO ASIGNADA',
-                        tipoServicio: row.c[10] ? row.c[10].v : '',
+                        tipoServicio: String(valCelda(row.c[10])).trim(),
                         foto: row.c[11] ? row.c[11].v : '',
                         comentario: row.c[12] ? row.c[12].v : ''
                     };
@@ -508,7 +607,7 @@ class ControlInventario {
                 <td><span class="stock-badge ${claseBadge}">${equipo.estado}</span></td>
                 <td>${equipo.ubicacion}</td>
                 <td>${equipo.tipoServicio}</td>
-                <td style="max-width: 150px; overflow: hidden; text-overflow: ellipsis;" title="${equipo.comentario}">${equipo.comentario}</td>
+                <td style="max-width: 150px; overflow: hidden; text-overflow: ellipsis;" title="${this.escaparHTML(equipo.comentario)}">${this.escaparHTML(equipo.comentario)}</td>
                 <td>${htmlFoto}</td>
                 <td style="text-align: center;">
                     <button class="btn-stock-accion" onclick="appStock.abrirEdicion('${equipo.imei}')">✏️ Editar</button>
@@ -518,7 +617,7 @@ class ControlInventario {
         });
     }
 
-filtrarTabla(texto) {
+    filtrarTabla(texto) {
         const query = texto.toLowerCase().trim();
         this.datosMostrados = this.inventarioGlobal.filter(eq =>
             Object.values(eq).some(valor => String(valor).toLowerCase().includes(query))
@@ -560,35 +659,44 @@ filtrarTabla(texto) {
         if (!equipo) return;
         if (document.getElementById('modal-stock')) document.getElementById('modal-stock').remove();
 
+        const opcionesTipoProg = this.construirOpcionesTipoProgramacion(equipo.tipoServicio, false);
+
         const modalHTML = `
             <div id="modal-stock" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: flex; justify-content: center; align-items: center;">
                 <div style="background: #1e1e1e; border: 1px solid #ffb74d; border-radius: 12px; padding: 25px; width: 600px; box-shadow: 0 10px 40px rgba(0,0,0,0.7); max-height: 90vh; overflow-y: auto;">
                     <h2 style="color: #ffb74d; margin-top: 0; margin-bottom: 5px;">Editar Equipo</h2>
-                    <p style="color: #888; font-size: 0.9rem; margin-top: 0; margin-bottom: 20px;">ID Sistema: <b style="color:#fff;">${equipo.id}</b></p>
+                    <p style="color: #888; font-size: 0.9rem; margin-top: 0; margin-bottom: 20px;">ID Sistema: <b style="color:#fff;">${this.escaparHTML(equipo.id)}</b></p>
                     
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Marca:</label><input type="text" id="mod-marca" value="${equipo.marca}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label><input type="text" id="mod-modelo" value="${equipo.modelo}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Marca:</label><input type="text" id="mod-marca" value="${this.escaparHTML(equipo.marca)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label><input type="text" id="mod-modelo" value="${this.escaparHTML(equipo.modelo)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                         
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">IMEI / SERIE:</label><input type="text" id="mod-imei" value="${equipo.imei}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #ffb74d; color: #ffb74d; font-weight: bold; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado:</label><input type="text" id="mod-estado" value="${equipo.estado}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">IMEI / SERIE:</label><input type="text" id="mod-imei" value="${this.escaparHTML(equipo.imei)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #ffb74d; color: #ffb74d; font-weight: bold; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Estado:</label><input type="text" id="mod-estado" value="${this.escaparHTML(equipo.estado)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                         
                         <div style="grid-column: span 2;">
                             <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">ICCID Vinculado:</label>
                             <div style="display: flex; gap: 10px;">
-                                <input type="text" id="mod-iccid" value="${equipo.iccid}" style="flex: 1; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
+                                <input type="text" id="mod-iccid" value="${this.escaparHTML(equipo.iccid)}" style="flex: 1; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;">
                                 <button onclick="appStock.sincronizarConJasper(this, 'mod-iccid', 'mod-linea', 'mod-compania')" style="background: #00c853; color: #000; font-weight: bold; border: none; border-radius: 6px; padding: 0 15px; cursor: pointer; transition: 0.3s;">🔄 Jasper</button>
                             </div>
                         </div>
 
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Línea (MSISDN):</label><input type="text" id="mod-linea" value="${equipo.linea}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Compañía:</label><input type="text" id="mod-compania" value="${equipo.compania}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Línea (MSISDN):</label><input type="text" id="mod-linea" value="${this.escaparHTML(equipo.linea)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Compañía:</label><input type="text" id="mod-compania" value="${this.escaparHTML(equipo.compania)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                         
-                        <div style="grid-column: span 2;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Ubicación / Unidad:</label><input type="text" id="mod-ubicacion" value="${equipo.ubicacion}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div style="grid-column: span 2;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Foto del Equipo (URL):</label><input type="text" id="mod-foto" value="${equipo.foto}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Ubicación / Unidad:</label><input type="text" id="mod-ubicacion" value="${this.escaparHTML(equipo.ubicacion)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div>
+                            <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Tipo de Programación:</label>
+                            <select id="mod-tipo-programacion" style="width: 100%; padding: 8px; background: #111; border: 1px solid #ffb74d; color: #fff; border-radius: 6px; box-sizing: border-box;">
+                                ${opcionesTipoProg}
+                            </select>
+                        </div>
+
+                        <div style="grid-column: span 2;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Foto del Equipo (URL):</label><input type="text" id="mod-foto" value="${this.escaparHTML(equipo.foto)}" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                     </div>
 
-                    <div style="margin-bottom: 25px;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Comentario:</label><textarea id="mod-comentario" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; resize: vertical; min-height: 50px;">${equipo.comentario}</textarea></div>
+                    <div style="margin-bottom: 25px;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Comentario:</label><textarea id="mod-comentario" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; resize: vertical; min-height: 50px; box-sizing: border-box;">${this.escaparHTML(equipo.comentario)}</textarea></div>
                     
                     <div style="display: flex; justify-content: space-between; gap: 15px;">
                         <button onclick="document.getElementById('modal-stock').remove()" style="flex: 1; padding: 12px; background: #333; color: #fff; border: 1px solid #555; border-radius: 6px; cursor: pointer; font-weight:bold;">Cancelar</button>
@@ -603,6 +711,9 @@ filtrarTabla(texto) {
     async guardarEdicion(imeiOriginal) {
         const btn = document.getElementById('btn-guardar-modal');
         btn.innerText = "Guardando... ⏳"; btn.disabled = true;
+
+        const tipoProgSel = document.getElementById('mod-tipo-programacion')?.value ?? '';
+
         try {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
@@ -619,6 +730,8 @@ filtrarTabla(texto) {
                     nuevaUbicacion: document.getElementById('mod-ubicacion').value,
                     nuevoIccid: document.getElementById('mod-iccid').value,
                     nuevaLinea: document.getElementById('mod-linea').value,
+                    nuevoTipoProgramacion: tipoProgSel,
+                    nuevoTipoServicio: tipoProgSel,
                     nuevoComentario: document.getElementById('mod-comentario').value
                 })
             });
@@ -639,6 +752,8 @@ filtrarTabla(texto) {
     abrirAgregar() {
         if (document.getElementById('modal-stock')) document.getElementById('modal-stock').remove();
 
+        const opcionesTipoProg = this.construirOpcionesTipoProgramacion('', true);
+
         const modalHTML = `
             <div id="modal-stock" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 9999; display: flex; justify-content: center; align-items: center;">
                 <div style="background: #1e1e1e; border: 1px solid #00e676; border-radius: 12px; padding: 25px; width: 600px; box-shadow: 0 10px 40px rgba(0,0,0,0.7); max-height: 90vh; overflow-y: auto;">
@@ -646,27 +761,34 @@ filtrarTabla(texto) {
                     <p style="color: #888; font-size: 0.85rem; margin-top: 0; margin-bottom: 20px;">Llene los datos para el inventario. La fecha de entrada se asignará automáticamente.</p>
                     
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px;">
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">ID Equipo:</label><input type="text" id="add-id" placeholder="Ej. 12345" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">IMEI / SERIE:</label><input type="text" id="add-imei" placeholder="Requerido" style="width: 100%; padding: 8px; background: #111; border: 1px solid #00e676; color: #00e676; font-weight: bold; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">ID Equipo:</label><input type="text" id="add-id" placeholder="Ej. 12345" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">IMEI / SERIE:</label><input type="text" id="add-imei" placeholder="Requerido" style="width: 100%; padding: 8px; background: #111; border: 1px solid #00e676; color: #00e676; font-weight: bold; border-radius: 6px; box-sizing: border-box;"></div>
                         
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Marca:</label><input type="text" id="add-marca" placeholder="Ej. TELTONIKA" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label><input type="text" id="add-modelo" placeholder="Ej. FMB920" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Marca:</label><input type="text" id="add-marca" placeholder="Ej. TELTONIKA" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Modelo:</label><input type="text" id="add-modelo" placeholder="Ej. FMB920" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                         
                         <div style="grid-column: span 2;">
                             <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">ICCID Vinculado:</label>
                             <div style="display: flex; gap: 10px;">
-                                <input type="text" id="add-iccid" placeholder="8952..." style="flex: 1; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;">
+                                <input type="text" id="add-iccid" placeholder="8952..." style="flex: 1; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;">
                                 <button onclick="appStock.sincronizarConJasper(this, 'add-iccid', 'add-linea', 'add-compania')" style="background: #00c853; color: #000; font-weight: bold; border: none; border-radius: 6px; padding: 0 15px; cursor: pointer;">🔄 Jasper</button>
                             </div>
                         </div>
 
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Línea (MSISDN):</label><input type="text" id="add-linea" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
-                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Compañía:</label><input type="text" id="add-compania" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Línea (MSISDN):</label><input type="text" id="add-linea" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
+                        <div><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Compañía:</label><input type="text" id="add-compania" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                         
-                        <div style="grid-column: span 2;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Foto del Equipo (URL):</label><input type="text" id="add-foto" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px;"></div>
+                        <div style="grid-column: span 2;">
+                            <label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Tipo de Programación:</label>
+                            <select id="add-tipo-programacion" style="width: 100%; padding: 8px; background: #111; border: 1px solid #00e676; color: #fff; border-radius: 6px; box-sizing: border-box;">
+                                ${opcionesTipoProg}
+                            </select>
+                        </div>
+
+                        <div style="grid-column: span 2;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Foto del Equipo (URL):</label><input type="text" id="add-foto" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; box-sizing: border-box;"></div>
                     </div>
 
-                    <div style="margin-bottom: 25px;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Comentario:</label><textarea id="add-comentario" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; resize: vertical; min-height: 50px;"></textarea></div>
+                    <div style="margin-bottom: 25px;"><label style="display: block; color: #aaa; font-size: 0.8rem; margin-bottom: 5px;">Comentario:</label><textarea id="add-comentario" style="width: 100%; padding: 8px; background: #111; border: 1px solid #444; color: #fff; border-radius: 6px; resize: vertical; min-height: 50px; box-sizing: border-box;"></textarea></div>
                     
                     <div style="display: flex; justify-content: space-between; gap: 15px;">
                         <button onclick="document.getElementById('modal-stock').remove()" style="flex: 1; padding: 12px; background: #333; color: #fff; border: 1px solid #555; border-radius: 6px; cursor: pointer; font-weight:bold;">Cancelar</button>
@@ -684,6 +806,9 @@ filtrarTabla(texto) {
 
         const btn = document.getElementById('btn-guardar-modal');
         btn.innerText = "Agregando... ⏳"; btn.disabled = true;
+
+        const tipoProgSel = document.getElementById('add-tipo-programacion')?.value || this.obtenerTipoProgramacionDefault();
+
         try {
             const peticion = await fetch(this.urlAppsScript, {
                 method: 'POST',
@@ -698,6 +823,8 @@ filtrarTabla(texto) {
                     foto: document.getElementById('add-foto').value,
                     iccid: document.getElementById('add-iccid').value,
                     linea: document.getElementById('add-linea').value,
+                    tipoProgramacion: tipoProgSel,
+                    tipoServicio: tipoProgSel,
                     comentario: document.getElementById('add-comentario').value
                 })
             });
@@ -719,7 +846,7 @@ filtrarTabla(texto) {
     // ==========================================
     // ORDENAMIENTO DE COLUMNAS STOCK (A-Z, Z-A)
     // ==========================================
-ordenarTabla(columna, thElement) {
+    ordenarTabla(columna, thElement) {
         if (this.sortCol === columna) {
             this.sortAsc = !this.sortAsc;
         } else {
