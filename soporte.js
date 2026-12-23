@@ -441,6 +441,7 @@ class SoporteTecnico {
 
     async sincronizarSensoresInstalado(eq) {
         if (!eq || !eq.imei || eq.imei === 'N/A') return;
+        const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
         try {
             await fetch(this.urls.principal, {
                 method: 'POST',
@@ -449,7 +450,9 @@ class SoporteTecnico {
                     accion: 'sincronizar_estado_sensores',
                     imeiEquipo: eq.imei,
                     cliente: eq.clienteVisible || eq.cliente,
-                    estadoServicio: 'INSTALADO'
+                    estadoServicio: 'INSTALADO',
+                    usuarioCorreo: usuario.correo || '',
+                    usuarioNombre: usuario.nombre || ''
                 })
             });
         } catch (e) {
@@ -1804,6 +1807,8 @@ class SoporteTecnico {
                     accion: 'eliminar_equipo_salida',
                     idEquipo: eq.id,
                     imeiEquipo: eq.imei,
+                    marca: eq.marca,
+                    modelo: eq.modelo,
                     unidad: eq.unidadVisible || eq.unidad,
                     cliente: eq.clienteVisible || eq.cliente,
                     usuarioCorreo: window.appLogin?.obtenerUsuarioActual()?.correo || '',
@@ -1813,14 +1818,6 @@ class SoporteTecnico {
             const respuesta = await peticion.json();
 
             if (respuesta.success) {
-                if (window.appLogin) {
-                    window.appLogin.registrarEventoAuditoria(
-                        'Soporte',
-                        'ELIMINAR_EQUIPO_SALIDA',
-                        `ID: ${eq.id}`,
-                        `Eliminó definitivamente de Salidas: ${eq.unidadVisible || eq.unidad} (${eq.marca} ${eq.modelo} | IMEI: ${eq.imei})`
-                    );
-                }
                 alert(`✅ ${respuesta.mensaje}`);
                 this.cerrarDetalles();
                 this.iniciar();
