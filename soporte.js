@@ -12,10 +12,46 @@ class SoporteTecnico {
         this.equipos = [];
         this.equipoSeleccionado = null;
         this.sensoresStockCache = null;
+        this.catalogosEnvioCache = null;
+        this.estadosServicioBase = ['STOCK TECNICO', 'INSTALADO', 'DESINSTALADO', 'PERDIDO'];
         this.combosOpciones = {};
         this.Actual = localStorage.getItem('Global') || '';
         this.crearBotonReinicioMasivo();
         this.iniciar();
+    }
+
+    escaparHTML(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    esSuperAdmin() {
+        const rol = String(window.appLogin?.obtenerUsuarioActual?.()?.rol || '').trim().toUpperCase();
+        return rol === 'SUPER_ADMIN';
+    }
+
+    obtenerEstadosServicioExtra() {
+        try {
+            const raw = localStorage.getItem('puk_estados_servicio_extra');
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr.map(v => String(v || '').trim().toUpperCase()).filter(Boolean) : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    guardarEstadoServicioExtra(nuevoEstado) {
+        const limpio = String(nuevoEstado || '').trim().toUpperCase();
+        if (!limpio || this.estadosServicioBase.includes(limpio)) return;
+        const extras = this.obtenerEstadosServicioExtra();
+        if (!extras.includes(limpio)) {
+            extras.push(limpio);
+            localStorage.setItem('puk_estados_servicio_extra', JSON.stringify(extras));
+        }
     }
 
     // =========================================================================
@@ -78,7 +114,13 @@ class SoporteTecnico {
             const idxS2 = colsHeaders.indexOf('SENSOR 2') !== -1 ? colsHeaders.indexOf('SENSOR 2') : 17;
             const idxS3 = colsHeaders.indexOf('SENSOR 3') !== -1 ? colsHeaders.indexOf('SENSOR 3') : 18;
             const idxS4 = colsHeaders.indexOf('SENSOR 4') !== -1 ? colsHeaders.indexOf('SENSOR 4') : 19;
-            const idxTecnico = colsHeaders.findIndex(h => h.includes('TECNICO') || h.includes('TÉCNICO') || h.includes('TALLER'));
+
+            let idxTecnico = colsHeaders.findIndex(h => h.includes('TECNICO') || h.includes('TÉCNICO') || h.includes('TALLER'));
+            if (idxTecnico === -1 && jsonInv.table.rows?.[0]?.c) {
+                const primeraFila = jsonInv.table.rows[0].c.map(c => String(c?.v || c?.f || '').trim().toUpperCase());
+                idxTecnico = primeraFila.findIndex(h => h.includes('TECNICO') || h.includes('TÉCNICO') || h.includes('TALLER'));
+            }
+
             this.equipos = [];
             jsonInv.table.rows.forEach((row, index) => {
                 if (row && row.c && index > 0) {
@@ -253,7 +295,7 @@ class SoporteTecnico {
     }
 
     // =========================================================================
-    // 2. PANEL DE DETALLES, SENSORES FyT Y EDICIÓN GENERAL
+    // 2. PANEL DE DETALLES, SENSORES FyT, TÉCNICO/TALLER Y EDICIÓN GENERAL
     // =========================================================================
     abrirDetalles(eq) {
         document.body.classList.add('con-panel-abierto');
@@ -299,6 +341,7 @@ class SoporteTecnico {
         if (estadoActualVis === 'INSTALADO' && String(eq.estadoServicio || '').trim().toUpperCase() !== 'INSTALADO') {
             this.notificarInstalacionCompletada(eq);
         }
+
         // Botones dinámicos de plataforma (SCUTI / FOTA / DMP)
         const modeloUpper = `${eq.marca || ''} ${eq.modelo || ''}`.toUpperCase();
         let plataforma = null;
@@ -413,11 +456,12 @@ class SoporteTecnico {
             console.warn('No se pudo sincronizar estado de sensores:', e);
         }
     }
+
     async notificarInstalacionCompletada(eq) {
         if (!eq) return;
         const usuario = window.appLogin?.obtenerUsuarioActual?.() || {};
         try {
-            await fetch(this.urls.principal, {
+            const resp = await fetch(this.urls.principal, {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({
@@ -429,11 +473,40 @@ class SoporteTecnico {
                     usuarioNombre: usuario.nombre || ''
                 })
             });
+            const data = await resp.json();
             eq.estadoServicio = 'INSTALADO';
+            if (data && data.actualizado) {
+                eq.tecnico = 'INSTALACION COMPLETADA';
+            }
         } catch (e) {
             console.warn('No se pudo actualizar INSTALACION COMPLETADA:', e);
         }
     }
+
+    async cargarCatalogosEnvio(forzar = false) {
+        if (this.catalogosEnvioCache && !forzar) return this.catalogosEnvioCache;
+        try {
+            const resp = await fetch(this.urls.principal, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ accion: 'obtener_catalogos_envio' })
+            });
+            const data = await resp.json();
+            if (data && data.success && Array.isArray(data.tecnicos)) {
+                this.catalogosEnvioCache = data.tecnicos;
+                return data.tecnicos;
+            }
+        } catch (e) {
+            console.warn('No se pudo cargar catálogo de técnicos:', e);
+        }
+
+        // Respaldo local con los técnicos ya registrados en Salidas
+        const nombresLocal = this.obtenerOpcionesColumna('tecnico')
+            .filter(n => n !== '---' && n.toUpperCase() !== 'INSTALACION COMPLETADA');
+        this.catalogosEnvioCache = nombresLocal.map(nombre => ({ nombre, plaza: '', telefono: '' }));
+        return this.catalogosEnvioCache;
+    }
+
     obtenerOpcionesColumna(campo, campoVisible = null, extrasBase = []) {
         const ignorar = new Set(['', 'N/A', 'S/N', 'SIN MARCA', 'SIN MODELO', 'SIN CLIENTE', 'PENDIENTE DE ASIGNAR']);
         const mapaUnicos = new Map();
@@ -477,7 +550,7 @@ class SoporteTecnico {
 
         if (resultados.length === 0) {
             if (query !== '') {
-                lista.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${input.value.trim()}" se guardará como valor nuevo</div>`;
+                lista.innerHTML = `<div style="padding: 8px 10px; color: #888; font-size: 0.78rem; font-style: italic;">✨ "${this.escaparHTML(input.value.trim())}" se guardará como valor nuevo</div>`;
                 lista.style.display = 'block';
             } else {
                 lista.style.display = 'none';
@@ -494,7 +567,7 @@ class SoporteTecnico {
                     onmouseover="this.style.background='#2a2a2a'; this.style.color='#ffb74d';"
                     onmouseout="this.style.background='${esActual ? 'rgba(255,183,77,0.12)' : 'transparent'}'; this.style.color='${esActual ? '#ffb74d' : '#eee'}';"
                     style="padding: 7px 10px; cursor: pointer; font-size: 0.85rem; border-bottom: 1px solid #222; background: ${esActual ? 'rgba(255,183,77,0.12)' : 'transparent'}; color: ${esActual ? '#ffb74d' : '#eee'};">
-                    ${op}
+                    ${this.escaparHTML(op)}
                 </div>
             `;
         }).join('');
@@ -518,24 +591,139 @@ class SoporteTecnico {
         if (lista) lista.style.display = 'none';
     }
 
+    manejarCambioEstadoServicio(selectEl) {
+        const inputNuevo = document.getElementById('input-edit-estadoServicio-nuevo');
+        if (!inputNuevo) return;
+        const mostrar = selectEl && selectEl.value === '__NUEVO_ESTADO__';
+        inputNuevo.style.display = mostrar ? 'block' : 'none';
+        if (mostrar) inputNuevo.focus();
+        else inputNuevo.value = '';
+    }
+
+    manejarCambioTecnico(selectEl) {
+        const boxNuevo = document.getElementById('box-nuevo-tecnico-soporte');
+        const esNuevo = selectEl && selectEl.value === '__NUEVO_TECNICO__';
+        if (boxNuevo) {
+            boxNuevo.style.display = esNuevo ? 'flex' : 'none';
+            if (esNuevo) {
+                const inpNom = document.getElementById('input-nuevo-tec-nombre');
+                if (inpNom && !inpNom.value) inpNom.focus();
+            }
+        }
+
+        // Si se asigna un técnico y el estado venía en formato viejo "STOCK TECNICO - Nombre", normalizarlo
+        if (selectEl && selectEl.value !== '') {
+            const selEstado = document.getElementById('input-edit-estadoServicio');
+            if (selEstado && /^STOCK\s+T[ÉE]CNICO\s*[-–]/i.test(selEstado.value)) {
+                selEstado.value = 'STOCK TECNICO';
+                this.manejarCambioEstadoServicio(selEstado);
+            }
+        }
+    }
+
+    aplicarTecnicoSugerido(nombreCodificado) {
+        const nombreSug = decodeURIComponent(nombreCodificado);
+        const sel = document.getElementById('input-edit-tecnico');
+        if (!sel) return;
+
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        const sugNorm = norm(nombreSug);
+
+        const opcionesReales = Array.from(sel.options).filter(o => o.value && o.value !== '__NUEVO_TECNICO__');
+        const match = opcionesReales.find(o => {
+            const valN = norm(o.value);
+            return valN === sugNorm || (valN.length >= 4 && sugNorm.includes(valN));
+        });
+
+        if (match) {
+            sel.value = match.value;
+            this.manejarCambioTecnico(sel);
+        } else {
+            sel.value = '__NUEVO_TECNICO__';
+            this.manejarCambioTecnico(sel);
+            const inpNom = document.getElementById('input-nuevo-tec-nombre');
+            if (inpNom) inpNom.value = nombreSug;
+        }
+    }
+
+    async renderizarSelectorTecnicoEdicion(eq) {
+        const elDetTec = document.getElementById('det-tecnico');
+        if (!elDetTec) return;
+
+        elDetTec.innerHTML = `<select id="input-edit-tecnico" class="input-edicion-general" style="background:#111; color:#fff;"><option value="">⏳ Cargando técnicos...</option></select>`;
+
+        const tecnicos = await this.cargarCatalogosEnvio();
+        if (this.equipoSeleccionado !== eq) return;
+
+        const tecActual = (String(eq.tecnico || '').trim() === '---') ? '' : String(eq.tecnico || '').trim();
+        const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+        const opciones = ['<option value="">-- Sin asignar --</option>'];
+        let existeActual = false;
+
+        tecnicos.forEach(t => {
+            const nombre = String(t.nombre || '').trim();
+            if (!nombre) return;
+            const esActual = tecActual && norm(tecActual) === norm(nombre);
+            if (esActual) existeActual = true;
+            const etiqueta = t.plaza ? `${nombre} (${t.plaza})` : nombre;
+            opciones.push(`<option value="${this.escaparHTML(nombre)}" ${esActual ? 'selected' : ''}>${this.escaparHTML(etiqueta)}</option>`);
+        });
+
+        if (tecActual && !existeActual) {
+            opciones.push(`<option value="${this.escaparHTML(tecActual)}" selected>${this.escaparHTML(tecActual)} (Actual)</option>`);
+        }
+
+        opciones.push('<option value="__NUEVO_TECNICO__">➕ Registrar nuevo técnico / taller...</option>');
+
+        const matchTecEstado = String(eq.estadoServicio || '').match(/^STOCK\s+T[ÉE]CNICO\s*[-–]\s*(.+)$/i);
+        const tecSugerido = (!tecActual && matchTecEstado) ? matchTecEstado[1].trim() : '';
+        const tecSugEnc = tecSugerido ? encodeURIComponent(tecSugerido).replace(/'/g, '%27') : '';
+
+        const hintHTML = tecSugerido ? `
+            <div style="margin-top: 5px; font-size: 0.75rem; color: #ffb74d; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span>💡 Detectado en Estado: <b>${this.escaparHTML(tecSugerido)}</b></span>
+                <button type="button" onclick="appSoporte.aplicarTecnicoSugerido('${tecSugEnc}')"
+                    style="background: rgba(255,183,77,0.16); color: #ffb74d; border: 1px solid #ffb74d; border-radius: 4px; padding: 1px 7px; font-size: 0.72rem; cursor: pointer; font-weight: bold;">
+                    Usar
+                </button>
+            </div>
+        ` : '';
+
+        elDetTec.innerHTML = `
+            <div style="width: 100%;">
+                <select id="input-edit-tecnico" class="input-edicion-general" style="background:#111; color:#fff;"
+                    onchange="appSoporte.manejarCambioTecnico(this)">
+                    ${opciones.join('')}
+                </select>
+                ${hintHTML}
+                <div id="box-nuevo-tecnico-soporte" style="display: none; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px; background: #161616; border: 1px dashed #ffb74d; border-radius: 6px;">
+                    <input type="text" id="input-nuevo-tec-nombre" class="input-edicion-general" placeholder="Nombre del taller o técnico">
+                    <input type="text" id="input-nuevo-tec-plaza" class="input-edicion-general" placeholder="Plaza / Ciudad">
+                    <input type="text" id="input-nuevo-tec-telefono" class="input-edicion-general" placeholder="Teléfono">
+                </div>
+            </div>
+        `;
+    }
+
     async activarEdicionGeneral() {
         const eq = this.equipoSeleccionado;
         this.combosOpciones = {};
 
         document.getElementById('det-titulo-contenedor').innerHTML = `
-            <input type="text" id="input-edit-unidad" value="${String(eq.unidad || '').replace(/"/g, '&quot;')}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
+            <input type="text" id="input-edit-unidad" value="${this.escaparHTML(eq.unidad || '')}" class="input-edicion-general" style="font-size: 1.5rem; width: 50%;">
             <button class="btn-guardar-edicion" onclick="appSoporte.guardarEdicionGeneral()">Guardar</button>
             <button class="btn-cancelar" onclick="appSoporte.abrirDetalles(appSoporte.equipoSeleccionado)" style="padding: 5px;">✖</button>
         `;
 
         const crearInput = (idHTML, idInput, valor, extraAttr = '') => {
-            const valSeguro = String(valor || '').replace(/"/g, '&quot;');
+            const valSeguro = this.escaparHTML(valor || '');
             document.getElementById(idHTML).innerHTML = `<input type="text" id="${idInput}" value="${valSeguro}" class="input-edicion-general" ${extraAttr}>`;
         };
 
         const crearComboEditable = (idHTML, idInput, valor, opciones, onInputExtra = '') => {
             this.combosOpciones[idInput] = opciones;
-            const valSeguro = String(valor || '').replace(/"/g, '&quot;');
+            const valSeguro = this.escaparHTML(valor || '');
             const eventoInput = `appSoporte.mostrarOpcionesCombo('${idInput}', true); ${onInputExtra}`;
 
             document.getElementById(idHTML).innerHTML = `
@@ -554,7 +742,6 @@ class SoporteTecnico {
         const opModelos = this.obtenerOpcionesColumna('modelo');
         const opClientes = this.obtenerOpcionesColumna('cliente', 'clienteVisible');
         const opTiposServicio = this.obtenerOpcionesColumna('tipoServicio');
-        const opEstadosServicio = this.obtenerOpcionesColumna('estadoServicio', 'estadoServicioVisible', ['INSTALADO', 'PENDIENTE']);
 
         crearInput('det-linea', 'input-edit-linea', eq.linea);
         crearInput('det-iccid', 'input-edit-iccid', eq.iccid);
@@ -564,14 +751,59 @@ class SoporteTecnico {
         crearComboEditable('det-modelo', 'input-edit-modelo', eq.modelo, opModelos);
         crearComboEditable('det-cliente', 'input-edit-cliente', eq.clienteVisible || eq.cliente, opClientes);
         crearComboEditable('det-tipo-servicio', 'input-edit-tipoServicio', eq.tipoServicio, opTiposServicio, 'appSoporte.actualizarVisibilidadSensoresEdicion(this.value);');
-        crearComboEditable('det-servicio', 'input-edit-estadoServicio', eq.estadoServicioVisible || eq.estadoServicio, opEstadosServicio);
+
+        // ESTADO DEL SERVICIO restringido a 4 opciones (solo SUPER_ADMIN puede agregar nuevas)
+        const estadoReal = String(eq.estadoServicio || '').trim();
+        const estadoRealUp = estadoReal.toUpperCase();
+        const esSA = this.esSuperAdmin();
+        const opcionesEstado = [...this.estadosServicioBase];
+
+        if (esSA) {
+            this.obtenerEstadosServicioExtra().forEach(ext => {
+                if (!opcionesEstado.includes(ext)) opcionesEstado.push(ext);
+            });
+        }
+
+        const opcionesEstadoHTML = [];
+        if (!estadoReal) {
+            opcionesEstadoHTML.push('<option value="" selected>-- Seleccionar estado --</option>');
+        }
+
+        let encontroActual = false;
+        opcionesEstado.forEach(op => {
+            const sel = (estadoRealUp && estadoRealUp === op.toUpperCase()) ? 'selected' : '';
+            if (sel) encontroActual = true;
+            opcionesEstadoHTML.push(`<option value="${this.escaparHTML(op)}" ${sel}>${this.escaparHTML(op)}</option>`);
+        });
+
+        if (estadoReal && !encontroActual) {
+            const etqActual = esSA ? `${estadoReal} (Actual)` : `${estadoReal} (Actual — no editable)`;
+            opcionesEstadoHTML.unshift(`<option value="${this.escaparHTML(estadoReal)}" selected>${this.escaparHTML(etqActual)}</option>`);
+        }
+
+        if (esSA) {
+            opcionesEstadoHTML.push('<option value="__NUEVO_ESTADO__">➕ Agregar nueva opción...</option>');
+        }
+
+        document.getElementById('det-servicio').innerHTML = `
+            <div style="width: 100%;">
+                <select id="input-edit-estadoServicio" class="input-edicion-general" style="background:#111; color:#fff;"
+                    onchange="appSoporte.manejarCambioEstadoServicio(this)">
+                    ${opcionesEstadoHTML.join('')}
+                </select>
+                ${esSA ? `<input type="text" id="input-edit-estadoServicio-nuevo" class="input-edicion-general" placeholder="Nuevo estado (ej. GARANTIA)" style="display:none; margin-top:6px;">` : ''}
+            </div>
+        `;
 
         crearInput('det-marcaModeloUnidad', 'input-edit-marcaModeloUnidad', eq.marcaModeloUnidad);
         crearInput('det-anio', 'input-edit-anio', eq.anio);
         crearInput('det-numSerie', 'input-edit-numSerie', eq.numSerie);
 
         this.sensoresStockCache = null;
-        await this.actualizarVisibilidadSensoresEdicion(eq.tipoServicio);
+        await Promise.all([
+            this.renderizarSelectorTecnicoEdicion(eq),
+            this.actualizarVisibilidadSensoresEdicion(eq.tipoServicio)
+        ]);
     }
 
     async actualizarVisibilidadSensoresEdicion(tipoServicioVal) {
@@ -616,11 +848,11 @@ class SoporteTecnico {
             this.sensoresStockCache.forEach(s => {
                 const sel = (valorActual && s.valor === valorActual) ? 'selected' : '';
                 if (sel) existeActualEnLista = true;
-                opciones.push(`<option value="${s.valor.replace(/"/g, '&quot;')}" ${sel}>${s.etiqueta}</option>`);
+                opciones.push(`<option value="${this.escaparHTML(s.valor)}" ${sel}>${this.escaparHTML(s.etiqueta)}</option>`);
             });
 
             if (valorActual && !existeActualEnLista) {
-                opciones.push(`<option value="${valorActual.replace(/"/g, '&quot;')}" selected>${valorActual} (Asignado actual)</option>`);
+                opciones.push(`<option value="${this.escaparHTML(valorActual)}" selected>${this.escaparHTML(valorActual)} (Asignado actual)</option>`);
             }
 
             celda.innerHTML = `<select id="input-edit-sensor${n}" class="input-edicion-general" style="background:#111; color:#fff;">${opciones.join('')}</select>`;
@@ -632,6 +864,79 @@ class SoporteTecnico {
         btn.innerText = "Guardando...";
         btn.disabled = true;
 
+        const eq = this.equipoSeleccionado;
+        const esSA = this.esSuperAdmin();
+        const estadoAnteriorRaw = String(eq.estadoServicio || '').trim();
+        const estadoAnteriorUp = estadoAnteriorRaw.toUpperCase();
+        const tecActual = (String(eq.tecnico || '').trim() === '---') ? '' : String(eq.tecnico || '').trim();
+
+        // 1. Validar Estado del Servicio
+        const selEstado = document.getElementById('input-edit-estadoServicio');
+        let estadoFinal = selEstado ? String(selEstado.value || '').trim() : estadoAnteriorRaw;
+
+        if (estadoFinal === '__NUEVO_ESTADO__') {
+            if (!esSA) {
+                alert('⚠️ Solo el Admin Supremo puede agregar nuevas opciones en Estado del Servicio.');
+                btn.innerText = "Guardar";
+                btn.disabled = false;
+                return;
+            }
+            const nuevoEstadoInput = String(document.getElementById('input-edit-estadoServicio-nuevo')?.value || '').trim().toUpperCase();
+            if (!nuevoEstadoInput) {
+                alert('⚠️ Escribe el nombre del nuevo Estado del Servicio.');
+                btn.innerText = "Guardar";
+                btn.disabled = false;
+                return;
+            }
+            this.guardarEstadoServicioExtra(nuevoEstadoInput);
+            estadoFinal = nuevoEstadoInput;
+        } else {
+            const estadoFinalUp = estadoFinal.toUpperCase();
+            if (!estadoFinal) {
+                alert('⚠️ Selecciona un Estado del Servicio.');
+                btn.innerText = "Guardar";
+                btn.disabled = false;
+                return;
+            }
+            if (!esSA) {
+                const permitidos = new Set([...this.estadosServicioBase, estadoAnteriorUp].filter(Boolean));
+                if (!permitidos.has(estadoFinalUp)) {
+                    alert('⚠️ Solo puedes elegir: STOCK TECNICO, INSTALADO, DESINSTALADO o PERDIDO.');
+                    btn.innerText = "Guardar";
+                    btn.disabled = false;
+                    return;
+                }
+            }
+            if (this.estadosServicioBase.includes(estadoFinalUp)) {
+                estadoFinal = estadoFinalUp;
+            }
+        }
+
+        // 2. Validar Técnico / Taller
+        const elTecSel = document.getElementById('input-edit-tecnico');
+        const tecValRaw = elTecSel ? String(elTecSel.value || '').trim() : tecActual;
+        const esTecnicoNuevo = tecValRaw === '__NUEVO_TECNICO__';
+        let tecNuevo = '';
+        let plazaNuevoTec = '';
+        let telNuevoTec = '';
+
+        if (esTecnicoNuevo) {
+            tecNuevo = String(document.getElementById('input-nuevo-tec-nombre')?.value || '').trim();
+            plazaNuevoTec = String(document.getElementById('input-nuevo-tec-plaza')?.value || '').trim();
+            telNuevoTec = String(document.getElementById('input-nuevo-tec-telefono')?.value || '').trim();
+
+            if (!tecNuevo || !plazaNuevoTec || !telNuevoTec) {
+                alert('⚠️ Para registrar un técnico o taller nuevo debes llenar Nombre, Plaza/Ciudad y Teléfono.');
+                btn.innerText = "Guardar";
+                btn.disabled = false;
+                return;
+            }
+        } else {
+            tecNuevo = tecValRaw;
+        }
+
+        const cambioTecnico = elTecSel ? (tecNuevo !== tecActual) : false;
+
         const updates = {
             unidad: document.getElementById('input-edit-unidad').value,
             linea: document.getElementById('input-edit-linea').value,
@@ -641,7 +946,7 @@ class SoporteTecnico {
             modelo: document.getElementById('input-edit-modelo').value,
             cliente: document.getElementById('input-edit-cliente').value,
             tipoServicio: document.getElementById('input-edit-tipoServicio').value,
-            estadoServicio: document.getElementById('input-edit-estadoServicio').value,
+            estadoServicio: estadoFinal,
             marcaModeloUnidad: document.getElementById('input-edit-marcaModeloUnidad').value,
             anio: document.getElementById('input-edit-anio').value,
             numSerie: document.getElementById('input-edit-numSerie').value
@@ -651,9 +956,9 @@ class SoporteTecnico {
         const sensoresNuevos = usaSensores
             ? [1, 2, 3, 4].map(n => {
                 const el = document.getElementById(`input-edit-sensor${n}`);
-                return el ? el.value.trim() : (this.equipoSeleccionado[`sensor${n}`] || '');
+                return el ? el.value.trim() : (eq[`sensor${n}`] || '');
             })
-            : [1, 2, 3, 4].map(n => this.equipoSeleccionado[`sensor${n}`] || '');
+            : [1, 2, 3, 4].map(n => eq[`sensor${n}`] || '');
 
         const noVacios = sensoresNuevos.filter(Boolean);
         if (new Set(noVacios).size !== noVacios.length) {
@@ -663,10 +968,12 @@ class SoporteTecnico {
             return;
         }
 
+        const usuarioActual = window.appLogin?.obtenerUsuarioActual?.() || {};
+
         try {
             const respuesta = await fetch(this.urls.edicionGeneral, {
                 method: 'POST',
-                body: JSON.stringify({ id: this.equipoSeleccionado.id, updates: updates })
+                body: JSON.stringify({ id: eq.id, updates: updates })
             });
             const resultado = await respuesta.json();
 
@@ -674,21 +981,18 @@ class SoporteTecnico {
                 throw new Error("No se encontró el ID en Sheets");
             }
 
-            const teniaSensores = Boolean(
-                this.equipoSeleccionado.sensor1 || this.equipoSeleccionado.sensor2 ||
-                this.equipoSeleccionado.sensor3 || this.equipoSeleccionado.sensor4
-            );
+            const teniaSensores = Boolean(eq.sensor1 || eq.sensor2 || eq.sensor3 || eq.sensor4);
             if (usaSensores || teniaSensores) {
-                const estadoFinal = (updates.estadoServicio || this.equipoSeleccionado.estadoServicioVisible || '').trim();
+                const estadoSensorFinal = (updates.estadoServicio || eq.estadoServicioVisible || '').trim();
                 const respSens = await fetch(this.urls.principal, {
                     method: 'POST',
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                     body: JSON.stringify({
                         accion: 'vincular_sensores_salida',
-                        idEquipo: this.equipoSeleccionado.id,
-                        imeiEquipo: updates.imei || this.equipoSeleccionado.imei,
-                        cliente: updates.cliente || this.equipoSeleccionado.clienteVisible || this.equipoSeleccionado.cliente,
-                        estadoServicio: estadoFinal,
+                        idEquipo: eq.id,
+                        imeiEquipo: updates.imei || eq.imei,
+                        cliente: updates.cliente || eq.clienteVisible || eq.cliente,
+                        estadoServicio: estadoSensorFinal,
                         sensores: sensoresNuevos
                     })
                 });
@@ -696,27 +1000,62 @@ class SoporteTecnico {
                 if (!resSens.success) {
                     alert('⚠️ Se guardó la ficha, pero hubo un error al vincular sensores: ' + resSens.error);
                 } else {
-                    this.equipoSeleccionado.sensor1 = sensoresNuevos[0];
-                    this.equipoSeleccionado.sensor2 = sensoresNuevos[1];
-                    this.equipoSeleccionado.sensor3 = sensoresNuevos[2];
-                    this.equipoSeleccionado.sensor4 = sensoresNuevos[3];
+                    eq.sensor1 = sensoresNuevos[0];
+                    eq.sensor2 = sensoresNuevos[1];
+                    eq.sensor3 = sensoresNuevos[2];
+                    eq.sensor4 = sensoresNuevos[3];
                 }
             }
 
-            Object.assign(this.equipoSeleccionado, updates);
-            if (String(updates.estadoServicio || '').trim().toUpperCase() === 'INSTALADO') {
-                this.notificarInstalacionCompletada(this.equipoSeleccionado);
+            // 3. Guardar Técnico / Taller y recalcular Resumen Envios
+            if (cambioTecnico || esTecnicoNuevo) {
+                const respTec = await fetch(this.urls.principal, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                    body: JSON.stringify({
+                        accion: 'asignar_tecnico_salida',
+                        idEquipo: eq.id,
+                        imeiEquipo: updates.imei || eq.imei,
+                        unidad: updates.unidad || eq.unidadVisible || eq.unidad,
+                        tecnico: tecNuevo,
+                        esTecnicoNuevo: esTecnicoNuevo,
+                        plaza: plazaNuevoTec,
+                        telefono: telNuevoTec,
+                        permitirLimpiar: true,
+                        limpiarEstadoServicio: true,
+                        usuarioCorreo: usuarioActual.correo || '',
+                        usuarioNombre: usuarioActual.nombre || ''
+                    })
+                });
+                const resTec = await respTec.json();
+                if (!resTec.success) {
+                    alert('⚠️ Se guardó la ficha, pero no se pudo asignar el técnico: ' + resTec.error);
+                } else {
+                    eq.tecnico = resTec.tecnico || '---';
+                    if (esTecnicoNuevo) this.catalogosEnvioCache = null;
+                    if (resTec.estadoServicio) {
+                        updates.estadoServicio = resTec.estadoServicio;
+                    }
+                }
             }
-            if (window.appLogin && this.equipoSeleccionado) {
-                const eq = this.equipoSeleccionado;
+
+            Object.assign(eq, updates);
+            eq.estadoServicioVisible = updates.estadoServicio;
+
+            const estadoNuevoUp = String(updates.estadoServicio || '').trim().toUpperCase();
+            if (estadoNuevoUp === 'INSTALADO' && estadoAnteriorUp !== 'INSTALADO' && !cambioTecnico && !esTecnicoNuevo) {
+                await this.notificarInstalacionCompletada(eq);
+            }
+
+            if (window.appLogin && eq) {
                 window.appLogin.registrarEventoAuditoria(
                     'Soporte',
                     'EDITAR_EQUIPO_SOPORTE',
                     `ID: ${eq.id}`,
-                    `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Sensores: ${sensoresNuevos.filter(Boolean).join(', ') || 'N/A'})`
+                    `Editó ficha de ${eq.unidad || 'S/N'} (${eq.cliente || ''} | Estado: ${updates.estadoServicio} | Técnico: ${eq.tecnico || '---'} | Sensores: ${sensoresNuevos.filter(Boolean).join(', ') || 'N/A'})`
                 );
             }
-            this.abrirDetalles(this.equipoSeleccionado);
+            this.abrirDetalles(eq);
             this.renderizar();
         } catch (error) {
             console.error(error);
@@ -915,6 +1254,7 @@ class SoporteTecnico {
         }
 
         this.hablarPUK(`¡Hola! Soy PU-K. Dime qué necesitas hacer con este <b>${eq.marca} ${eq.modelo}</b> y te armaré el comando.`, "normal");
+
         // Botón para cargar .profile (solo equipos Suntech)
         const esSuntech = `${eq.marca || ''} ${eq.modelo || ''}`.toUpperCase().includes('SUNTECH') || /ST\s*-?\s*\d/i.test(eq.modelo || '');
         let cajaProfile = document.getElementById('contenedor-profile-suntech');
@@ -939,6 +1279,7 @@ class SoporteTecnico {
             cajaProfile.style.display = 'none';
         }
     }
+
     cargarArchivoProfileSuntech(inputFile) {
         const archivo = inputFile?.files?.[0];
         if (!archivo) return;
@@ -953,7 +1294,6 @@ class SoporteTecnico {
             inputFile.value = '';
 
             if (comandos.length === 0) {
-                // Si el .profile viene en formato estructurado sin comandos directos, ofrecer conversión con PU-K IA
                 this.profileTextoPendiente = contenido;
                 const contenedor = document.getElementById('asistente-interactivo');
                 if (contenedor) {
@@ -961,10 +1301,10 @@ class SoporteTecnico {
                     contenedor.innerHTML = `
                         <div style="background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 12px; text-align: left;">
                             <div style="color: #ffb74d; font-weight: bold; font-size: 0.85rem; margin-bottom: 6px;">
-                                📄 Archivo "${archivo.name}" leído sin comandos SMS directos
+                                📄 Archivo "${this.escaparHTML(archivo.name)}" leído sin comandos SMS directos
                             </div>
                             <p style="color: #aaa; font-size: 0.78rem; margin: 0 0 10px 0;">
-                                Este .profile parece venir en formato de parámetros/XML. Puedes pedirle a PU-K que lo convierta a comandos SMS para el <b>${eq.modelo}</b> (ID: <b>${eq.id}</b>):
+                                Este .profile parece venir en formato de parámetros/XML. Puedes pedirle a PU-K que lo convierta a comandos SMS para el <b>${this.escaparHTML(eq.modelo)}</b> (ID: <b>${this.escaparHTML(eq.id)}</b>):
                             </p>
                             <button type="button" onclick="appSoporte.convertirProfileConIA('${archivo.name.replace(/'/g, '')}')"
                                 style="background: #ffb74d; color: #111; border: none; padding: 7px 12px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.8rem;">
@@ -978,7 +1318,7 @@ class SoporteTecnico {
 
             this.comandosProfileActual = comandos.map(cmd => ({ comando: cmd, enviado: false }));
             this.renderizarListaComandosProfile(archivo.name);
-            this.hablarPUK(`¡Listo! Extraje <b>${comandos.length} comando(s) SMS</b> de <b>${archivo.name}</b> con el ID <b>${eq.id}</b> ya inyectado. Haz clic en cada uno o usa <b>Enviar siguiente</b>.`, 'exito');
+            this.hablarPUK(`¡Listo! Extraje <b>${comandos.length} comando(s) SMS</b> de <b>${this.escaparHTML(archivo.name)}</b> con el ID <b>${this.escaparHTML(eq.id)}</b> ya inyectado. Haz clic en cada uno o usa <b>Enviar siguiente</b>.`, 'exito');
         };
         lector.readAsText(archivo);
     }
@@ -989,7 +1329,6 @@ class SoporteTecnico {
         const comandos = [];
         const vistos = new Set();
 
-        // Prefijos estándar de Suntech (Universal ST4xxx/ST8xxx y generaciones ST3xx/ST6xx/SA200)
         const regexSuntech = /\b((?:ST\d{3}|SA\d{3}|CMD|NTW|RPT|EVT|SVC|GSM|SYS|DEV|ADP|MBV|PRS|MNT|RES|REQ|ACK|EMG|ALT|STT|ALV|NPT|GEO|CAN|FMS|OBD|BLE|RFID|ONE|TEM|FUE|IO|IN|OUT|PWR|GPS|GPRS|SERVER|APN|PING)[A-Z0-9,_]*;[^<\n\r"']+)/i;
 
         lineas.forEach(lineaRaw => {
@@ -1002,7 +1341,6 @@ class SoporteTecnico {
             let cmd = match[1].trim();
             const partes = cmd.split(';');
 
-            // En Suntech, el 2do segmento (índice 1) suele ser el ID del equipo (ej. NTW,PRG;000000000;... o ST300NTW;000000000;...)
             if (partes.length >= 3 && idLimpio && idLimpio !== 'N/A') {
                 const segId = partes[1].trim();
                 if (/^(\d{4,15}|\{ID\}|ID|0+|X+)$/i.test(segId) || segId === '') {
@@ -1033,7 +1371,7 @@ class SoporteTecnico {
                 <div id="profile-cmd-row-${i}" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-bottom: 1px solid #262626; background: ${item.enviado ? 'rgba(0, 230, 118, 0.06)' : 'transparent'};">
                     <div style="display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1;">
                         <span style="color: #888; font-size: 0.72rem; font-weight: bold; margin-top: 2px;">${i + 1}.</span>
-                        <code style="color: ${item.enviado ? '#81c784' : '#ffb74d'}; font-size: 0.76rem; word-break: break-all; line-height: 1.35;">${item.comando}</code>
+                        <code style="color: ${item.enviado ? '#81c784' : '#ffb74d'}; font-size: 0.76rem; word-break: break-all; line-height: 1.35;">${this.escaparHTML(item.comando)}</code>
                     </div>
                     <button type="button" id="btn-profile-sms-${i}" onclick="appSoporte.enviarComandoProfile(${i}, '${cmdEnc}')"
                         style="flex-shrink: 0; padding: 4px 9px; border-radius: 5px; cursor: pointer; font-size: 0.72rem; font-weight: bold; border: 1px solid ${item.enviado ? '#00e676' : '#ffb74d'}; background: ${item.enviado ? 'rgba(0,230,118,0.15)' : 'rgba(255,183,77,0.15)'}; color: ${item.enviado ? '#00e676' : '#ffb74d'};">
@@ -1048,7 +1386,7 @@ class SoporteTecnico {
             <div style="background: #141414; border: 1px solid #333; border-radius: 8px; overflow: hidden;">
                 <div style="padding: 9px 12px; background: #1c1c1c; border-bottom: 1px solid #2c2c2c; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                     <div>
-                        <b style="color: #ffb74d; font-size: 0.82rem;">📄 ${nombreArchivo}</b>
+                        <b style="color: #ffb74d; font-size: 0.82rem;">📄 ${this.escaparHTML(nombreArchivo)}</b>
                         <span id="contador-profile-sms" style="color: #888; font-size: 0.74rem; margin-left: 8px;">(${enviados}/${lista.length} enviados)</span>
                     </div>
                     <div style="display: flex; gap: 6px;">
@@ -1415,7 +1753,7 @@ class SoporteTecnico {
     }
 
     // =========================================================================
-    // 6. DEVOLUCIÓN DE EQUIPO A STOCK
+    // 6. DEVOLUCIÓN DE EQUIPO A STOCK Y ELIMINACIÓN DEFINITIVA
     // =========================================================================
     async devolverAStock() {
         const eq = this.equipoSeleccionado;
@@ -1448,7 +1786,8 @@ class SoporteTecnico {
             alert("❌ Falla de red al intentar devolver el equipo.");
         }
     }
-async eliminarEquipoDefinitivo() {
+
+    async eliminarEquipoDefinitivo() {
         const eq = this.equipoSeleccionado;
         if (!eq) return;
 
@@ -1493,6 +1832,7 @@ async eliminarEquipoDefinitivo() {
             alert('❌ Error de red al intentar eliminar el equipo.');
         }
     }
+
     // =========================================================================
     // 7. REINICIO MASIVO POR SMS (BOTÓN FLOTANTE SOLO EN SOPORTE)
     // =========================================================================
@@ -1629,7 +1969,7 @@ async eliminarEquipoDefinitivo() {
 
                 ${hayFiltro ? `
                 <div style="padding: 10px 20px; background: #1e1e1e; border-bottom: 1px solid #2a2a2a; display: flex; gap: 10px; align-items: center; font-size: 12px;">
-                    <span>Filtro activo: <b style="color:#ffb74d;">"${this.Actual}"</b></span>
+                    <span>Filtro activo: <b style="color:#ffb74d;">"${this.escaparHTML(this.Actual)}"</b></span>
                     <button onclick="appSoporte.abrirModalReinicioMasivo(true)" style="padding: 4px 10px; border-radius: 5px; cursor: pointer; border: 1px solid #ffb74d; background: ${usarFiltro ? '#ffb74d' : 'transparent'}; color: ${usarFiltro ? '#111' : '#ffb74d'}; font-weight: bold;">Solo filtrados</button>
                     <button onclick="appSoporte.abrirModalReinicioMasivo(false)" style="padding: 4px 10px; border-radius: 5px; cursor: pointer; border: 1px solid #ffb74d; background: ${!usarFiltro ? '#ffb74d' : 'transparent'}; color: ${!usarFiltro ? '#111' : '#ffb74d'}; font-weight: bold;">Todos los INSTALADO</button>
                 </div>` : ''}
