@@ -15,6 +15,7 @@ class ChatFlotantePUK {
         this.inicializarDragAndDrop();
         this.inicializarHistorial();
     }
+
     inyectarEstilosChat() {
         if (document.getElementById('puk-chat-estilos-fix')) return;
         const style = document.createElement('style');
@@ -41,6 +42,7 @@ class ChatFlotantePUK {
         `;
         document.head.appendChild(style);
     }
+
     escaparHTML(str) {
         return String(str || '')
             .replace(/&/g, '&amp;')
@@ -90,6 +92,37 @@ class ChatFlotantePUK {
         } catch (e) {
             return [];
         }
+    }
+
+    limpiarTextoParaHistorial(html) {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = String(html || '');
+        tmp.querySelectorAll('button, input, .puk-acciones-correo, .puk-meta-ia').forEach(el => el.remove());
+        tmp.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        return (tmp.textContent || '')
+            .replace(/⚡\s*Respondido desde la memoria aprobada de PU-K/gi, '')
+            .replace(/🧠\s*Respuesta nueva de Gemini\s*\(pendiente de aprobación por Admin Supremo\)/gi, '')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim()
+            .slice(0, 1200);
+    }
+
+    obtenerHistorialParaIA(maxMensajes = 10, ventanaMs = 2 * 60 * 60 * 1000) {
+        const limite = Date.now() - ventanaMs;
+        return this.leerHistorialChat()
+            .filter(m => m && Number(m.ts) >= limite && (m.clase === 'puk-usuario' || m.clase === 'puk-ia'))
+            .slice(-maxMensajes)
+            .map(m => ({
+                rol: m.clase === 'puk-usuario' ? 'user' : 'model',
+                texto: this.limpiarTextoParaHistorial(m.html)
+            }))
+            .filter(m =>
+                m.texto !== '' &&
+                !m.texto.startsWith('¡Grrr! No pude conectarme') &&
+                !m.texto.startsWith('¡Grrr! Hubo un error al pensar') &&
+                !m.texto.startsWith('¡Grrr! No se pudo enviar el correo') &&
+                !m.texto.startsWith('¡Grrr! Falló la conexión')
+            );
     }
 
     guardarListaHistorial(lista) {
@@ -301,7 +334,7 @@ class ChatFlotantePUK {
         const mensajeUsuario = input.value.trim();
         if (!mensajeUsuario) return;
 
-        // Asegura que el historial del usuario activo ya esté cargado antes de agregar mensajes
+        // Asegura que el historial del usuario activo ya esté cargado antes de leer/agregar mensajes
         this.restaurarHistorialChat();
 
         if (window.appLogin) {
@@ -313,6 +346,8 @@ class ChatFlotantePUK {
             );
         }
 
+        // Capturar historial ANTES de agregar la burbuja actual para no duplicar el último turno
+        const historialParaIA = this.obtenerHistorialParaIA(10);
         const adjuntosAEnviar = [...this.adjuntosPUK];
         this.limpiarAdjuntosPUK();
 
@@ -373,6 +408,7 @@ class ChatFlotantePUK {
                 body: JSON.stringify({
                     mensaje: mensajeFinalParaIA,
                     preguntaOriginal: mensajeUsuario,
+                    historialChat: historialParaIA,
                     adjuntos: adjuntosAEnviar,
                     usuarioCorreo: usuarioActual.correo || '',
                     usuarioNombre: usuarioActual.nombre || ''
@@ -423,9 +459,9 @@ class ChatFlotantePUK {
                     };
                 } else {
                     if (respuesta.origen === 'CEREBRO') {
-                        textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#81c784;">⚡ Respondido desde la memoria aprobada de PU-K</div>`;
+                        textoHTML += `<div class="puk-meta-ia" style="margin-top:8px; font-size:0.72rem; color:#81c784;">⚡ Respondido desde la memoria aprobada de PU-K</div>`;
                     } else if (respuesta.origen === 'IA' && respuesta.pendienteAprobacion) {
-                        textoHTML += `<div style="margin-top:8px; font-size:0.72rem; color:#90caf9;">🧠 Respuesta nueva de Gemini (pendiente de aprobación por Admin Supremo)</div>`;
+                        textoHTML += `<div class="puk-meta-ia" style="margin-top:8px; font-size:0.72rem; color:#90caf9;">🧠 Respuesta nueva de Gemini (pendiente de aprobación por Admin Supremo)</div>`;
                     }
 
                     let barraAcciones = '';
