@@ -353,7 +353,7 @@ class SoporteTecnico {
                 url: 'https://www.suntechscuti.com/scuti/Login',
                 color: '#ffb74d'
             };
-        } else if (modeloUpper.includes('TELTONIKA') || modeloUpper.includes('FMC') || modeloUpper.includes('FMB')) {
+        } else if (modeloUpper.includes('TELTONIKA') || modeloUpper.includes('FMC') || modeloUpper.includes('FMB') || modeloUpper.includes('FTC')) {
             plataforma = {
                 nombreWeb: 'FOTA WEB',
                 nombreCmd: 'COMANDO FOTA',
@@ -1074,7 +1074,7 @@ class SoporteTecnico {
     detectarProtocoloSuntech(modeloRaw) {
         const m = String(modeloRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-        if (/ST4\d/.test(m) || /ST8\d/.test(m) || /ST3\d{3}/.test(m)) {
+        if (/ST4\d/.test(m) || /ST8\d/.test(m) || /ST3\d{3}/.test(m) || /ST\d{4}/.test(m)) {
             return 'UNIVERSAL';
         }
         if (/ST6\d/.test(m)) return 'ST600CMD';
